@@ -1,5 +1,5 @@
 /* Service worker: uygulama gibi yükleme + anlık bildirim */
-const SURUM = "v5";
+const SURUM = "v6";
 const ONBELLEK = "arsiv-" + SURUM;
 
 self.addEventListener("install", () => self.skipWaiting());
@@ -45,7 +45,7 @@ self.addEventListener("notificationclick", (e) => {
   const d = e.notification.data || {};
   const mobil = /Android|iPhone|iPad|iPod/i.test(self.navigator.userAgent);
   // Telefonda dokununca PDF doğrudan açılır; bilgisayarda kaydın sayfası açılır
-  if (mobil && d.pdf) { e.waitUntil(self.clients.openWindow(d.pdf)); return; }
+  if (mobil && d.pdf && d.url) { e.waitUntil(self.clients.openWindow(new URL(String(d.url).replace("#/kayit/", "#/pdf/"), self.registration.scope).href)); return; }
   const hedef = new URL(d.url || "./", self.registration.scope).href;
   e.waitUntil((async () => {
     const acik = await self.clients.matchAll({ type: "window", includeUncontrolled: true });

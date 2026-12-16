@@ -54,6 +54,13 @@ function baslikUret(k) {
   }
 }
 // PDF'ler kapalı depoda: yalnızca giriş yapmış kullanıcıya, 1 saat geçerli imzalı adres üretilir
+// PDF'i blob olarak açmak adres çubuğunda sunucu adresini göstermez
+async function pdfBlobUrl(k) {
+  const u = await pdfImza(k);
+  const r = await fetch(u);
+  if (!r.ok) throw new Error("PDF indirilemedi");
+  return URL.createObjectURL(new Blob([await r.blob()], { type: "application/pdf" }));
+}
 async function pdfImza(k) {
   const { data, error } = await sb.storage.from("pdf").createSignedUrl(k.pdf_yol, 3600);
   if (error || !data) throw new Error("PDF adresi alınamadı");
@@ -80,7 +87,7 @@ async function verileriYukle(zorla) {
   TUM = hepsi.map((k) => ({ ...k, yuklemeZamani: k.yukleme_zamani, il: k.il || "", no: k.no || "", metin: k.metin || "", baslik: baslikUret(k), gun: gunAl(k.tarih), saat: saatAl(k.tarih) }));
   sonCekim = Date.now();
   document.getElementById("mkurum").textContent = AYAR.kisaAd;
-  document.getElementById("fkurum").textContent = AYAR.kurumAdi + " · sürüm 8";
+  document.getElementById("fkurum").textContent = AYAR.kurumAdi + " · sürüm 10";
   document.getElementById("fil").innerHTML = AYAR.iller.map((il) => `<a href="#/uyarilar/${encodeURIComponent(il)}">${esc(il)}</a>`).join("");
   document.title = AYAR.siteBasligi + " · " + AYAR.kisaAd;
 }
@@ -131,12 +138,17 @@ const MENU = [
   { yol: "#/raporlar",  ad: "Raporlar",      ikon: "📊", kisa: "Rapor" },
   { yol: "#/gun",       ad: "Günlük Arşiv",  ikon: "🗓️", kisa: "Arşiv" },
 ];
+const kullaniciAdi = () => ((OTURUM && OTURUM.email) || "").split("@")[0];
+const kullaniciHtml = (sinif) => OTURUM ? `<span class="kullanici ${sinif}"><b>${esc(kullaniciAdi())}</b><button type="button" data-cikis>Çıkış</button></span>` : "";
+document.addEventListener("click", async (ev) => { if (ev.target.closest && ev.target.closest("[data-cikis]")) { await sb.auth.signOut(); } });
 function menuCiz() {
   const k = "#/" + (location.hash.slice(2).split("/")[0] || "");
   document.getElementById("menu").innerHTML =
     MENU.map((m) => `<a href="${m.yol}" class="${m.yol === k ? "aktif" : ""}">${m.ad}</a>`).join("") +
     (ROL === "mudur" ? `<a href="#/onay" class="${k === "#/onay" ? "aktif" : ""}">✅ Onay${TUM.filter(onayBekliyor).length ? ` (${TUM.filter(onayBekliyor).length})` : ""}</a>` : "") +
-    `<a href="#/yukle" class="ykl ${k === "#/yukle" || k === "#/klasor" ? "aktif" : ""}">＋ Yükle</a>`;
+    (ROL === "yukleyen" ? `<a href="#/yukle" class="ykl ${k === "#/yukle" || k === "#/klasor" ? "aktif" : ""}">＋ Yükle</a>` : "") +
+    kullaniciHtml("kullanici-web");
+  const km = document.getElementById("kullaniciMobil"); if (km) km.innerHTML = kullaniciHtml("");
   const y = document.getElementById("yetki");
   if (y) y.innerHTML = OTURUM ? `<a href="#/giris">${ROL === "mudur" ? "Müdür" : ROL === "yukleyen" ? "Yetkili" : "Hesap"} oturumu · Çıkış</a>` : `<a href="#/giris">Yetkili girişi</a>`;
   document.getElementById("altMenu").innerHTML =
@@ -169,7 +181,7 @@ document.addEventListener("click", async (ev) => {
   if (!k) return;
   ev.preventDefault(); ev.stopPropagation();
   const w = window.open("", "_blank");
-  try { const u = await pdfImza(k); if (w) w.location = u; else location.href = u; }
+  try { const u = await pdfBlobUrl(k); if (w) w.location = u; else location.href = u; }
   catch (e) { if (w) w.close(); bildir("PDF açılamadı"); }
 }, true);
 const listeHtml = (l, o) => (l.length ? `<div class="liste">${l.map((k) => oge(k, o)).join("")}</div>` : `<p class="bos">Kayıt bulunmuyor.</p>`);
@@ -337,7 +349,7 @@ async function sayfaKayit(id) {
   const mesajGoster = (g) => { document.getElementById("mesajKutu").hidden = !g; document.getElementById("mesajBtn").hidden = !g; mAc.style.display = g || genis() ? "none" : ""; };
   mAc.onclick = () => mesajGoster(true);
   const pAc = document.getElementById("pdfAc");
-  if (pAc) pAc.addEventListener("click", async (ev) => { if (pAc.getAttribute("href").startsWith("blob:")) return; ev.preventDefault(); const w = window.open("", "_blank"); try { const u = await pdfImza(k); if (w) w.location = u; } catch (e) { if (w) w.close(); bildir("PDF açılamadı"); } });
+  if (pAc) pAc.addEventListener("click", async (ev) => { if (pAc.getAttribute("href").startsWith("blob:")) return; ev.preventDefault(); const w = window.open("", "_blank"); try { const u = await pdfBlobUrl(k); if (w) w.location = u; } catch (e) { if (w) w.close(); bildir("PDF açılamadı"); } });
   if (MESAJ_ACIK === k.id) mesajGoster(true);
   MESAJ_ACIK = null;
   const kop = document.getElementById("kopyalaMetin");
@@ -449,7 +461,7 @@ function sayfaOnay() {
     ${onayli.length ? `<h3 style="margin-top:26px">Son onaylananlar</h3>${onayli.map(kart).join("")}` : ""}<div class="durum" id="durum"></div>`;
   el().querySelectorAll(".pdf-ac").forEach((b) => b.onclick = async () => {
     const w = window.open("", "_blank"); const k = TUM.find((x) => x.id === b.dataset.id);
-    try { const u = await pdfImza(k); if (w) w.location = u; else location.href = u; } catch (e) { if (w) w.close(); bildir("PDF açılamadı"); }
+    try { const u = await pdfBlobUrl(k); if (w) w.location = u; else location.href = u; } catch (e) { if (w) w.close(); bildir("PDF açılamadı"); }
   });
   el().querySelectorAll(".geri-dugme").forEach((b) => b.onclick = async () => {
     if (!confirm("Bu uyarının onayı geri alınsın mı?")) return;
@@ -749,6 +761,14 @@ async function yonlendir() {
     case "raporlar": return p[1] && T[p[1]] ? aramaliListe(T[p[1]].coklu, `<a href="#/">Bugün</a> › <a href="#/raporlar">Raporlar</a>`, sirala(TUM.filter((k) => k.tur === p[1]))) : sayfaRaporlar();
     case "gun": return sayfaGun(p[1]);
     case "kayit": return sayfaKayit(p[1]);
+    case "pdf": {   // bildirimden gelen bağlantı: PDF'i doğrudan aç
+      const k = TUM.find((x) => x.id === p[1]);
+      if (!k) { el().innerHTML = `<p class="bos">Kayıt bulunamadı.</p>`; return; }
+      el().innerHTML = `<p class="bos">PDF açılıyor…</p>`;
+      try { const u = await pdfBlobUrl(k); location.replace(u); }
+      catch (e) { location.replace("#/kayit/" + k.id); }
+      return;
+    }
     case "yukle": return sayfaYukle();
     case "klasor": return sayfaKlasor();
     case "giris": return sayfaGiris();

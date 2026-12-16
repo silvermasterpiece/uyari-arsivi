@@ -356,3 +356,12 @@ body.kilitli .menu-kap, body.kilitli .alt-menu, body.kilitli .yetki { display: n
 #mesajKutu[hidden],#mesajBtn[hidden]{display:none}
 #mesajAc{margin-bottom:12px}
 #mesajAc[hidden]{display:none!important}
+
+/* kullanıcı adı + çıkış (sağ üst) */
+.kullanici{display:inline-flex;align-items:center;gap:8px;font-size:13px;color:var(--lacivert)}
+.kullanici b{max-width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.kullanici button{border:1px solid var(--cizgi);background:var(--zemin);color:var(--lacivert);border-radius:999px;padding:5px 11px;font:inherit;font-weight:600;cursor:pointer}
+#kullaniciMobil{margin-left:auto;flex:none}
+.kullanici-web{display:none}
+@media (min-width:860px){ #kullaniciMobil{display:none} .kullanici-web{display:inline-flex;margin-left:auto;margin-bottom:0;font-size:16px} .menu a.ykl + .kullanici-web{margin-left:18px} .kullanici-web b{max-width:220px} }
+#kullaniciMobil .kullanici{color:#fff;gap:6px;font-size:12px}#kullaniciMobil .kullanici b{max-width:70px}#kullaniciMobil .kullanici button{padding:5px 10px}.mbaslik{min-width:0}
