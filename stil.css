@@ -424,3 +424,7 @@ html[data-tema="koyu"] .mbaslik b,html[data-tema="koyu"] .mbaslik small{color:#f
 
 .vm-alan{margin-top:10px}.vm-alan label{display:block;font-weight:700;font-size:14.5px;margin-bottom:5px}.vm-alan small{font-weight:400;opacity:.75}
 .vm-alan textarea{width:100%;box-sizing:border-box;padding:10px;font-size:15px;border:2px solid var(--mavi,#1f6fb2);border-radius:10px;font-family:inherit;resize:vertical}
+
+.rozet.gonder{background:#e1ecfb;color:#1b4f9c}
+.sifre-link{margin-left:8px;text-decoration:none;font-size:16px}
+html[data-tema="koyu"] .rozet.gonder{background:#183050;color:#8ebcf5}

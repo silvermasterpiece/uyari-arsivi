@@ -1,5 +1,7 @@
 /* ====== Samsun 10. Bölge – Uyarı ve Rapor Arşivi ====== */
 let AYAR = window.AYAR, TUM = [], T = window.TURLER;
+// Ölçüm Verileri (rapor türü, yalnızca PDF): config.js'e dokunmadan burada tanımlı
+if (!T.olcum) T.olcum = { ad: "Ölçüm Verileri", coklu: "Ölçüm Verileri", ikon: "📈", renk: "mavi", ilGerekli: false, noGerekli: false, metin: "Not", saatli: false };
 function kurulumHatasi(metin) {
   const k = document.getElementById("icerik");
   if (k) k.innerHTML = `<div class="kart" style="border-left:4px solid #c0392b"><h3 style="margin-top:0">Site ayarı eksik</h3><p style="margin:0">${metin}</p></div>`;
@@ -150,7 +152,7 @@ async function verileriYukle(zorla) {
   TUM = hepsi.map((k) => ({ ...k, yuklemeZamani: k.yukleme_zamani, il: k.il || "", no: k.no || "", metin: temizMetin(k.metin), baslik: baslikUret(k), gun: gunAl(k.tarih), saat: saatAl(k.tarih) }));
   sonCekim = Date.now();
   document.getElementById("mkurum").textContent = AYAR.kisaAd;
-  document.getElementById("fkurum").textContent = AYAR.kurumAdi + " · sürüm 19";
+  document.getElementById("fkurum").textContent = AYAR.kurumAdi + " · sürüm 21";
   document.getElementById("fil").innerHTML = AYAR.iller.map((il) => `<a href="#/uyarilar/${encodeURIComponent(il)}">${esc(il)}</a>`).join("");
   document.title = AYAR.siteBasligi + " · " + AYAR.kisaAd;
 }
@@ -158,7 +160,19 @@ const yenile = () => verileriYukle(true);
 const ONAYLI_TURLER = ["il", "deniz"];                       // müdür onayı yalnızca uyarılar için
 const onayBekliyor = (k) => ONAYLI_TURLER.includes(k.tur) && !k.onay_zamani;
 async function rolAl() { const { data, error } = await sb.rpc("rol"); return error ? null : data; }
-async function oturumGuncelle(user) { OTURUM = user || null; ROL = user ? await rolAl().catch(() => null) : null; }
+let YON = {};                            // yönetici e-postası -> { ad, unvan }
+async function yoneticileriAl() {
+  try { const { data } = await sb.from("yoneticiler").select("eposta,ad,unvan"); YON = {}; (data || []).forEach((y) => { YON[String(y.eposta).toLowerCase()] = y; }); } catch { YON = {}; }
+}
+const yonAd = (e) => { const y = YON[String(e || "").toLowerCase()]; return y ? `${y.ad} (${y.unvan})` : String(e || "").split("@")[0]; };
+async function oturumGuncelle(user) {
+  OTURUM = user || null; ROL = user ? await rolAl().catch(() => null) : null;
+  if (user) await yoneticileriAl(); else YON = {};
+}
+async function kayitGonderildi(id, durum) {
+  const { error } = await sb.rpc("kayit_gonderildi", { p_id: id, p_durum: durum });
+  if (error) throw new Error(hataMetni(error));
+}
 async function kayitOnayla(id, onay) {
   const { error } = await sb.rpc("kayit_onayla", { p_id: id, p_onay: onay });
   if (error) throw new Error(hataMetni(error));
@@ -200,8 +214,8 @@ const MENU = [
   { yol: "#/raporlar",  ad: "Raporlar",      ikon: "📊", kisa: "Rapor" },
   { yol: "#/gun",       ad: "Günlük Arşiv",  ikon: "🗓️", kisa: "Arşiv" },
 ];
-const kullaniciAdi = () => ((OTURUM && OTURUM.email) || "").split("@")[0];
-const kullaniciHtml = (sinif) => OTURUM ? `<span class="kullanici ${sinif}"><b>${esc(kullaniciAdi())}</b><button type="button" data-cikis>Çıkış</button></span>` : "";
+const kullaniciAdi = () => { const e = ((OTURUM && OTURUM.email) || "").toLowerCase(); return YON[e] ? YON[e].ad : e.split("@")[0]; };
+const kullaniciHtml = (sinif) => OTURUM ? `<span class="kullanici ${sinif}"><b>${esc(kullaniciAdi())}</b>${ROL === "mudur" ? `<a href="#/sifre" class="sifre-link" title="Şifremi değiştir">🔑</a>` : ""}<button type="button" data-cikis>Çıkış</button></span>` : "";
 document.addEventListener("click", async (ev) => { if (ev.target.closest && ev.target.closest("[data-cikis]")) { await sb.auth.signOut(); } });
 function menuCiz() {
   const k = "#/" + (location.hash.slice(2).split("/")[0] || "");
@@ -220,6 +234,7 @@ function menuCiz() {
 
 /* ---------- Liste öğesi ---------- */
 const onayRozeti = (k) => !ONAYLI_TURLER.includes(k.tur) ? "" : k.onay_zamani ? `<span class="rozet onay">✅ Onaylandı</span>` : `<span class="rozet bekle">⏳ Onay bekliyor</span>`;
+const gonderRozeti = (k) => ["il", "deniz", "saatlik"].includes(k.tur) && k.gonderildi_zamani ? `<span class="rozet gonder">📨 Gönderildi</span>` : "";
 function oge(k, o = {}) {
   const t = T[k.tur];
   const tarihGoster = o.tarihGoster ?? ["il", "deniz"].includes(k.tur);
@@ -229,7 +244,7 @@ function oge(k, o = {}) {
   return `<a class="oge t-${t.renk}" href="#/kayit/${k.id}">
     <div class="sira">
       <div><b>${esc(k.baslik)}</b>${tarihGoster ? `<span class="zaman">${tarihYaz(k.tarih)}</span>` : ""}</div>
-      <div class="rozetler">${yeni}${onayRozeti(k)}<span class="rozet tur">${esc(etiket)}</span></div>
+      <div class="rozetler">${yeni}${onayRozeti(k)}${gonderRozeti(k)}<span class="rozet tur">${esc(etiket)}</span></div>
     </div>${ozet}${MESAJLI.includes(k.tur) ? `<span class="mesaj-chip" data-id="${k.id}">💬 Vali Mesajı</span>` : ""}</a>`;
 }
 const MESAJLI = ["il", "deniz", "saatlik"];
@@ -334,7 +349,7 @@ function aramaliListe(baslik, yol, l) {
 
 /* ---------- Sayfa: Raporlar ---------- */
 function sayfaRaporlar() {
-  const turler = ["omgi", "sabah", "aksam", "saatlik"];
+  const turler = ["omgi", "sabah", "aksam", "saatlik", "olcum"];
   el().innerHTML = `<h2>Raporlar</h2><div class="izgara">${turler.map((tr) => {
     const l = TUM.filter((k) => k.tur === tr);
     const sonu = sirala(l)[0];
@@ -347,7 +362,7 @@ function sayfaRaporlar() {
 function sayfaGun(gun) {
   const g = gun || AYAR.bugun;
   const l = sirala(TUM.filter((k) => k.gun === g));
-  const grup = [["il", "İl Uyarıları"], ["deniz", "Deniz Uyarıları"], ["omgi", "OMGİ Kontrol"], ["sabah", "Sabah Raporu"], ["aksam", "Akşam Raporu"], ["saatlik", "Saatlik Raporlar"]];
+  const grup = [["il", "İl Uyarıları"], ["deniz", "Deniz Uyarıları"], ["omgi", "OMGİ Kontrol"], ["sabah", "Sabah Raporu"], ["aksam", "Akşam Raporu"], ["saatlik", "Saatlik Raporlar"], ["olcum", "Ölçüm Verileri"]];
   const sayi = {}; TUM.forEach((k) => (sayi[k.gun] = (sayi[k.gun] || 0) + 1));
   const gunler = Object.keys(sayi).sort().reverse().slice(0, 14);
   el().innerHTML = `<h2>Günlük Arşiv</h2>
@@ -384,7 +399,9 @@ async function sayfaKayit(id) {
           <button class="dugme d-ana genis" id="mesajAc" ${genis() ? "hidden" : ""}>💬 ${t.metin === "Vali Mesajı" ? "Vali Mesajını Aç" : "Notu Aç"}</button>
           <div id="mesajKutu" ${genis() ? "" : "hidden"}>
           <div class="metin ${k.metin ? "" : "bosmetin"}" id="metin">${k.metin ? esc(k.metin) : "Bu kayıt için metin girilmemiş."}</div></div>
-          ${ONAYLI_TURLER.includes(k.tur) ? `<div class="onay-durum ${k.onay_zamani ? "tamam" : "bekle"}">${k.onay_zamani ? `✅ Müdür onayı verildi · ${tarihYaz(k.onay_zamani)}${k.onaylayan ? ` · ${esc(k.onaylayan.split("@")[0])}` : ""}` : "⏳ Müdür onayı bekleniyor"}</div>` : ""}
+          ${ONAYLI_TURLER.includes(k.tur) ? `<div class="onay-durum ${k.onay_zamani ? "tamam" : "bekle"}">${k.onay_zamani ? `✅ Müdür onayı verildi · ${tarihYaz(k.onay_zamani)}${k.onaylayan ? ` · ${esc(yonAd(k.onaylayan))}` : ""}` : "⏳ Müdür onayı bekleniyor"}</div>` : ""}
+          ${["il", "deniz", "saatlik"].includes(k.tur) ? `<div class="onay-durum gonder-durum ${k.gonderildi_zamani ? "tamam" : "bekle"}">${k.gonderildi_zamani ? `📨 Valiliğe gönderildi · ${tarihYaz(k.gonderildi_zamani)}${k.gonderen ? ` · ${esc(yonAd(k.gonderen))}` : ""}` : "Henüz gönderildi işaretlenmedi"}</div>` : ""}
+          ${ROL === "mudur" && ["il", "deniz", "saatlik"].includes(k.tur) ? `<div class="dugmeler" style="margin-bottom:12px">${k.gonderildi_zamani ? `<button class="dugme d-ikinci" id="gonderGeri">↩ Gönderildi işaretini kaldır</button>` : `<button class="dugme d-ana gonder-dugme" id="gonderVer">📨 Gönderildi</button>`}</div>` : ""}
           ${ROL === "mudur" && ONAYLI_TURLER.includes(k.tur) ? `<div class="dugmeler" style="margin-bottom:12px">${k.onay_zamani ? `<button class="dugme d-ikinci" id="onayGeri">↩ Onayı geri al</button>` : `<button class="dugme d-ana onay-dugme" id="onayVer">✅ Onayla</button>`}</div>` : ""}
           <div class="dugmeler" id="mesajBtn" ${genis() ? "" : "hidden"} style="margin-top:12px">
             ${k.metin ? `<button class="dugme d-ana" id="kopyalaMetin">📋 Metni Kopyala</button>` : ""}
@@ -446,6 +463,15 @@ async function sayfaKayit(id) {
       bildir("Bu cihaz paylaşımı desteklemiyor, PDF indirildi");
     } else bildir("PDF alınamadı, tekrar deneyin");
   };
+  for (const [bid, deger] of [["gonderVer", true], ["gonderGeri", false]]) {
+    const b = document.getElementById(bid);
+    if (b) b.onclick = async () => {
+      if (!deger && !confirm("Gönderildi işareti kaldırılsın mı?")) return;
+      b.disabled = true;
+      try { await kayitGonderildi(k.id, deger); await yenile(); sayfaKayit(id); bildir(deger ? "Gönderildi olarak işaretlendi" : "İşaret kaldırıldı"); }
+      catch (e) { durum.innerHTML = `<span class="hata">${esc(e.message)}</span>`; b.disabled = false; }
+    };
+  }
   for (const [bid, deger] of [["onayVer", true], ["onayGeri", false]]) {
     const b = document.getElementById(bid);
     if (b) b.onclick = async () => {
@@ -491,7 +517,7 @@ function sayfaGiris() {
     const ad = ROL === "mudur" ? "Müdür" : ROL === "yukleyen" ? "Yükleme yetkilisi" : "Görüntüleme hesabı";
     el().innerHTML = `<h2>Hesap</h2><div class="kart dar"><p style="margin-top:0">Giriş yapıldı: <b>${esc(OTURUM.email || "")}</b><br><span style="color:var(--soluk)">${ad}</span></p>
       ${ROL === "yukleyen" && !genis() ? `<p style="color:var(--soluk);font-size:14px">Yükleme yalnızca bilgisayardan yapılır.</p>` : ""}
-      ${ROL === "mudur" ? `<a class="dugme d-ana genis" style="margin-bottom:10px" href="#/onay">✅ Onay bekleyen uyarılar</a>` : ""}
+      ${ROL === "mudur" ? `<a class="dugme d-ana genis" style="margin-bottom:10px" href="#/onay">✅ Onay bekleyen uyarılar</a><a class="dugme d-ikinci genis" style="margin-bottom:10px" href="#/sifre">🔑 Şifremi değiştir</a>` : ""}
       ${ROL === "yukleyen" && genis() ? `<a class="dugme d-ana genis" style="margin-bottom:10px" href="#/yukle">＋ Yükleme sayfası</a>` : ""}
       <button class="dugme d-ikinci genis" id="cikis">Çıkış yap</button></div>`;
     document.getElementById("cikis").onclick = async () => { await sb.auth.signOut(); };
@@ -512,16 +538,45 @@ function sayfaGiris() {
   document.getElementById("sifre").onkeydown = (e) => { if (e.key === "Enter") gir(); };
 }
 
+/* ---------- Sayfa: Şifre değiştir (yönetici hesapları) ---------- */
+function sayfaSifre() {
+  if (ROL !== "mudur") return sayfaGiris();
+  el().innerHTML = `<h2>Şifremi değiştir</h2><div class="kart dar">
+    <p style="margin-top:0;color:var(--soluk);font-size:14px">${esc(kullaniciAdi())} · en az 8 karakter olmalı.</p>
+    <label>Mevcut şifre</label><input type="password" id="eskiSifre" autocomplete="current-password">
+    <label>Yeni şifre</label><input type="password" id="yeniSifre" autocomplete="new-password">
+    <label>Yeni şifre (tekrar)</label><input type="password" id="yeniSifre2" autocomplete="new-password">
+    <button class="dugme d-ana genis" id="sifreKaydet">Şifreyi değiştir</button><div class="durum" id="durum"></div></div>`;
+  const d = document.getElementById("durum"), v = (i) => document.getElementById(i).value;
+  document.getElementById("sifreKaydet").onclick = async (ev) => {
+    const eski = v("eskiSifre"), yeni = v("yeniSifre");
+    if (!eski) { d.innerHTML = `<span class="hata">Mevcut şifrenizi yazın.</span>`; return; }
+    if (yeni.length < 8) { d.innerHTML = `<span class="hata">Yeni şifre en az 8 karakter olmalı.</span>`; return; }
+    if (yeni !== v("yeniSifre2")) { d.innerHTML = `<span class="hata">Yeni şifreler aynı değil.</span>`; return; }
+    if (yeni === eski) { d.innerHTML = `<span class="hata">Yeni şifre mevcut şifreden farklı olmalı.</span>`; return; }
+    ev.target.disabled = true; d.textContent = "Kontrol ediliyor…";
+    try {
+      const g = await sb.auth.signInWithPassword({ email: OTURUM.email, password: eski });
+      if (g.error) throw new Error("Mevcut şifre hatalı.");
+      const { error } = await sb.auth.updateUser({ password: yeni });
+      if (error) throw new Error(/different|same/i.test(error.message) ? "Yeni şifre mevcut şifreden farklı olmalı." : /weak|short|least/i.test(error.message) ? "Şifre çok zayıf; daha uzun ve farklı bir şifre seçin." : hataMetni(error));
+      bildir("Şifre değiştirildi"); location.hash = "#/giris";
+    } catch (e) { d.innerHTML = `<span class="hata">${esc(e.message)}</span>`; ev.target.disabled = false; }
+  };
+}
+
 /* ---------- Sayfa: Müdür onayı ---------- */
 function sayfaOnay() {
   if (ROL !== "mudur" && ROL !== "yukleyen") return sayfaGiris();
   const mudur = ROL === "mudur";
   const bekleyen = sirala(TUM.filter(onayBekliyor));
   const onayli = sirala(TUM.filter((k) => ONAYLI_TURLER.includes(k.tur) && k.onay_zamani)).sort((a, b) => new Date(b.onay_zamani) - new Date(a.onay_zamani)).slice(0, 10);
+  const gonderHtml = (k) => !mudur || !["il", "deniz", "saatlik"].includes(k.tur) ? (k.gonderildi_zamani ? `<span class="onay-durum tamam">📨 Gönderildi</span>` : "")
+    : k.gonderildi_zamani ? `<span class="onay-durum tamam">📨 ${tarihYaz(k.gonderildi_zamani)}</span><button class="dugme d-ikinci gonder-geri" data-id="${k.id}">↩ Gönderildi işaretini kaldır</button>` : `<button class="dugme d-ana gonder-dugme" data-id="${k.id}">📨 Gönderildi</button>`;
   const kart = (k) => `<div class="kart onay-kart"><a class="onay-baslik" href="#/kayit/${k.id}"><b>${esc(k.baslik)}</b><span class="zaman">${tarihYaz(k.tarih)}</span></a>
       ${k.metin ? `<p class="ozet">${esc(k.metin)}</p>` : ""}
       <div class="dugmeler"><button class="dugme d-ikinci pdf-ac" data-id="${k.id}">📄 PDF'i Aç</button>
-      ${k.onay_zamani ? `<span class="onay-durum tamam">✅ ${tarihYaz(k.onay_zamani)}${k.onaylayan ? ` · ${esc(k.onaylayan.split("@")[0])}` : ""}</span>${mudur ? `<button class="dugme d-ikinci geri-dugme" data-id="${k.id}">↩ Onayı Geri Al</button>` : ""}` : mudur ? `<button class="dugme d-ana onay-dugme" data-id="${k.id}">✅ Onayla</button>` : `<span class="onay-durum bekle">⏳ Müdür onayı bekleniyor</span>`}</div></div>`;
+      ${k.onay_zamani ? `<span class="onay-durum tamam">✅ ${tarihYaz(k.onay_zamani)}${k.onaylayan ? ` · ${esc(yonAd(k.onaylayan))}` : ""}</span>${mudur ? `<button class="dugme d-ikinci geri-dugme" data-id="${k.id}">↩ Onayı Geri Al</button>` : ""}` : mudur ? `<button class="dugme d-ana onay-dugme" data-id="${k.id}">✅ Onayla</button>` : `<span class="onay-durum bekle">⏳ Müdür onayı bekleniyor</span>`}${gonderHtml(k)}</div></div>`;
   el().innerHTML = `<h2>${mudur ? "Onay bekleyen uyarılar" : "Müdür onayı durumu"} <span class="sayi">${bekleyen.length}</span></h2>
     ${mudur ? "" : `<p class="onay-ozet-satir">⏳ <b>${bekleyen.length}</b> uyarı onay bekliyor · ✅ <b>${TUM.filter((k) => ONAYLI_TURLER.includes(k.tur) && k.onay_zamani && gunAl(k.onay_zamani) === gunAl(new Date())).length}</b> uyarı bugün onaylandı</p>`}
     ${bekleyen.length ? bekleyen.map(kart).join("") : `<p class="bos">Onay bekleyen uyarı yok.</p>`}
@@ -533,6 +588,13 @@ function sayfaOnay() {
     if (!confirm("Bu uyarının onayı geri alınsın mı?")) return;
     b.disabled = true;
     try { await kayitOnayla(b.dataset.id, false); await yenile(); menuCiz(); sayfaOnay(); bildir("Onay geri alındı"); }
+    catch (e) { document.getElementById("durum").innerHTML = `<span class="hata">${esc(e.message)}</span>`; b.disabled = false; }
+  });
+  el().querySelectorAll(".gonder-dugme,.gonder-geri").forEach((b) => b.onclick = async () => {
+    const ver = b.classList.contains("gonder-dugme");
+    if (!ver && !confirm("Gönderildi işareti kaldırılsın mı?")) return;
+    b.disabled = true;
+    try { await kayitGonderildi(b.dataset.id, ver); await yenile(); menuCiz(); sayfaOnay(); bildir(ver ? "Gönderildi olarak işaretlendi" : "İşaret kaldırıldı"); }
     catch (e) { document.getElementById("durum").innerHTML = `<span class="hata">${esc(e.message)}</span>`; b.disabled = false; }
   });
   el().querySelectorAll(".onay-dugme").forEach((b) => b.onclick = async () => {
@@ -635,7 +697,8 @@ const temizMetin = (m) => (formAyikla(m) ? "" : String(m || ""));
 function dosyaTahmin(ad, sonDegisim) {
   const base = ad.replace(/\.pdf$/i, ""), f = fold(base);
   let tur = "", il = AYAR.iller[0];
-  if (f.includes("deniz")) tur = "deniz";
+  if (f.includes("olcum")) tur = "olcum";
+  else if (f.includes("deniz")) tur = "deniz";
   else if (f.includes("omgi")) tur = "omgi";
   else if (f.includes("saatlik")) tur = "saatlik";
   else if (f.includes("sabah")) tur = "sabah";
@@ -890,6 +953,7 @@ async function yonlendir() {
     case "yukle": return sayfaYukle();
     case "klasor": return sayfaKlasor();
     case "giris": return sayfaGiris();
+    case "sifre": return sayfaSifre();
     case "onay": return sayfaOnay();
     default: sayfaBugun(); bildirimKarti(); onayKarti(); return;
   }
