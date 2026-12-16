@@ -1,5 +1,13 @@
 /* ====== Samsun 10. Bölge – Uyarı ve Rapor Arşivi ====== */
 let AYAR = window.AYAR, TUM = [], T = window.TURLER;
+function kurulumHatasi(metin) {
+  const k = document.getElementById("icerik");
+  if (k) k.innerHTML = `<div class="kart" style="border-left:4px solid #c0392b"><h3 style="margin-top:0">Site ayarı eksik</h3><p style="margin:0">${metin}</p></div>`;
+  throw new Error(metin);
+}
+if (!window.supabase) kurulumHatasi("vendor/supabase.js dosyası yüklenemedi. GitHub deposunda vendor klasörü ve içindeki supabase.js dosyası olmalı.");
+if (!window.SUPABASE_URL || !/^https:\/\/[a-z0-9]+\.supabase\.co\/?$/i.test(window.SUPABASE_URL)) kurulumHatasi("config.js içindeki SUPABASE_URL hatalı veya değiştirilmemiş. Supabase'deki proje adresini (https://....supabase.co) yapıştırın.");
+if (!window.SUPABASE_ANON_KEY || /BURAYA/.test(window.SUPABASE_ANON_KEY)) kurulumHatasi("config.js içindeki SUPABASE_ANON_KEY değiştirilmemiş. Supabase > Project Settings > API Keys sayfasındaki Publishable key'i yapıştırın.");
 const sb = window.supabase.createClient(window.SUPABASE_URL, window.SUPABASE_ANON_KEY, { auth: { persistSession: true, autoRefreshToken: true } });
 let OTURUM = null;                       // giriş yapmış kullanıcı (yalnızca web'de kullanılır)
 Object.defineProperty(AYAR, "bugun", { get: () => new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Istanbul" }).format(new Date()) });
@@ -560,6 +568,62 @@ function sayfaKlasor() {
   });
 }
 
+
+/* ---------- Uygulama olarak yükleme + bildirim ---------- */
+let YUKLEME_ISTEGI = null;
+window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); YUKLEME_ISTEGI = e; });
+window.addEventListener("appinstalled", () => { YUKLEME_ISTEGI = null; });
+const uygulamaModu = () => window.matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+const iosMu = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+const pushDestegi = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+const b64ToU8 = (b) => { const p = "=".repeat((4 - (b.length % 4)) % 4), r = atob((b + p).replace(/-/g, "+").replace(/_/g, "/")); return Uint8Array.from([...r].map((c) => c.charCodeAt(0))); };
+
+if ("serviceWorker" in navigator) window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
+
+async function abonelikKaydet(sub) {
+  const j = sub.toJSON();
+  const { error } = await sb.from("abonelikler").insert({ endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth });
+  if (error && error.code !== "23505") throw new Error(hataMetni(error));   // 23505: bu telefon zaten kayıtlı
+}
+async function bildirimAc() {
+  const reg = await navigator.serviceWorker.ready;
+  const izin = await Notification.requestPermission();
+  if (izin !== "granted") throw new Error("Bildirim izni verilmedi.");
+  const sub = (await reg.pushManager.getSubscription()) || (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToU8(window.VAPID_PUBLIC_KEY) }));
+  await abonelikKaydet(sub);
+}
+async function bildirimKapat() {
+  const reg = await navigator.serviceWorker.ready, sub = await reg.pushManager.getSubscription();
+  if (sub) await sub.unsubscribe();       // sunucudaki kayıt, ilk başarısız gönderimde kendiliğinden temizlenir
+}
+let ABONE_KAYDI_YENILENDI = false;
+async function bildirimKarti() {
+  const kap = el(); if (!kap || document.getElementById("bildirimKart")) return;
+  let govde = "";
+  const yukleDugme = YUKLEME_ISTEGI && !uygulamaModu() ? `<button class="dugme d-ikinci" id="uygYukle">📲 Uygulamayı yükle</button>` : "";
+  if (!pushDestegi()) {
+    if (!(iosMu() && !uygulamaModu())) { if (!yukleDugme) return; govde = `<div class="dugmeler">${yukleDugme}</div>`; }
+  }
+  if (!govde && iosMu() && !uygulamaModu()) {
+    govde = `<p>📲 <b>Bildirim almak için</b> önce siteyi uygulama olarak ekleyin: Safari'de <b>Paylaş</b> düğmesi → <b>Ana Ekrana Ekle</b>. Ana ekrandaki simgeden açınca bildirimi açabilirsiniz.</p>`;
+  } else if (!govde) {
+    let abone = false;
+    try { const reg = await navigator.serviceWorker.ready; const sub = await reg.pushManager.getSubscription(); abone = !!sub && Notification.permission === "granted";
+      if (abone && !ABONE_KAYDI_YENILENDI) { ABONE_KAYDI_YENILENDI = true; abonelikKaydet(sub).catch(() => {}); } } catch {}
+    if (Notification.permission === "denied") govde = `<p>🔕 Bildirimler bu cihazda engellenmiş. Tarayıcı/telefon ayarlarından bu site için bildirime izin verin.</p>${yukleDugme ? `<div class="dugmeler">${yukleDugme}</div>` : ""}`;
+    else if (abone) govde = `<p>🔔 <b>Bildirimler açık.</b> Yeni uyarı yüklenince telefonunuza haber gelir.</p><div class="dugmeler"><button class="dugme d-ikinci" id="bildirimKapat">Bildirimleri kapat</button>${yukleDugme}</div>`;
+    else govde = `<p>🔔 Yeni uyarı yüklenince telefonunuza bildirim gelsin.</p><div class="dugmeler"><button class="dugme d-ana" id="bildirimAc">🔔 Bildirimleri aç</button>${yukleDugme}</div>`;
+  }
+  if (!document.getElementById("icerik") || (location.hash && location.hash !== "#/")) return;   // bu arada sayfa değiştiyse ekleme
+  kap.insertAdjacentHTML("afterbegin", `<div class="kart bildirim-kart" id="bildirimKart">${govde}<div class="durum" id="bildirimDurum"></div></div>`);
+  const d = document.getElementById("bildirimDurum");
+  const bagla = (id, f) => { const b = document.getElementById(id); if (b) b.onclick = async () => { b.disabled = true; try { await f(); } catch (e) { d.innerHTML = `<span class="hata">${esc(e.message)}</span>`; b.disabled = false; return; } document.getElementById("bildirimKart")?.remove(); bildirimKarti(); }; };
+  bagla("bildirimAc", async () => { await bildirimAc(); bildir("Bildirimler açıldı"); });
+  bagla("bildirimKapat", async () => { await bildirimKapat(); bildir("Bildirimler kapatıldı"); });
+  const y = document.getElementById("uygYukle");
+  if (y) y.onclick = async () => { const i = YUKLEME_ISTEGI; YUKLEME_ISTEGI = null; if (i) { i.prompt(); await i.userChoice.catch(() => {}); } document.getElementById("bildirimKart")?.remove(); bildirimKarti(); };
+}
+
 /* ---------- Yönlendirme ---------- */
 async function yonlendir() {
   const p = decodeURIComponent(location.hash.slice(1) || "/").split("/").filter(Boolean);
@@ -569,7 +633,7 @@ async function yonlendir() {
   } catch (e) { el().innerHTML = `<p class="bos">Veriler alınamadı: ${esc(e.message)}</p>`; return; }
   menuCiz();
   document.body.dataset.sayfa = p.length ? "ic" : "ana";
-  if (!p.length) return sayfaBugun();
+  if (!p.length) { sayfaBugun(); bildirimKarti(); return; }
   switch (p[0]) {
     case "uyarilar": return p[1] ? aramaliListe(`${p[1]} Uyarıları`, `<a href="#/">Bugün</a> › <a href="#/uyarilar">İl Uyarıları</a>`, sirala(TUM.filter((k) => k.tur === "il" && k.il === p[1]))) : sayfaIller();
     case "deniz": return aramaliListe("Deniz Uyarıları", `<a href="#/">Bugün</a>`, sirala(TUM.filter((k) => k.tur === "deniz")));
@@ -578,7 +642,7 @@ async function yonlendir() {
     case "kayit": return sayfaKayit(p[1]);
     case "yukle": return sayfaYukle();
     case "klasor": return sayfaKlasor();
-    default: return sayfaBugun();
+    default: sayfaBugun(); bildirimKarti(); return;
   }
 }
 window.addEventListener("hashchange", yonlendir);

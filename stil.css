@@ -322,3 +322,11 @@ textarea{line-height:1.5;resize:vertical}
   .bildirim{font-size:17.5px}
 }
 @media (min-width:1700px){ body{font-size:19.5px} .oge b{font-size:21.5px} .oge .ozet{font-size:18px} }
+
+/* Bildirim / uygulama yükleme kartı */
+.bildirim-kart{margin-bottom:14px;padding:14px 16px;border-left:4px solid var(--turuncu)}
+.bildirim-kart p{margin:0 0 10px;font-size:14.5px;line-height:1.45}
+.bildirim-kart .dugmeler{margin:0}
+.bildirim-kart:has(.dugmeler:empty){padding-bottom:6px}
+@media (min-width:860px){.bildirim-kart p{font-size:17px}}
+.bildirim-kart .durum:empty{display:none}
