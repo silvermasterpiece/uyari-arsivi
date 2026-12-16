@@ -1,0 +1,601 @@
+/* ====== Samsun 10. Bölge – Uyarı ve Rapor Arşivi ====== */
+let AYAR = window.AYAR, TUM = [], T = window.TURLER;
+const sb = window.supabase.createClient(window.SUPABASE_URL, window.SUPABASE_ANON_KEY, { auth: { persistSession: true, autoRefreshToken: true } });
+let OTURUM = null;                       // giriş yapmış kullanıcı (yalnızca web'de kullanılır)
+Object.defineProperty(AYAR, "bugun", { get: () => new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Istanbul" }).format(new Date()) });
+const genis = () => window.matchMedia("(min-width:860px)").matches;
+const el = () => document.getElementById("icerik");
+
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const sifreAl = () => (OTURUM && genis() ? "ok" : "");
+const kucuk = (s) => String(s).toLocaleLowerCase("tr");
+const sirala = (l) => [...l].sort((a, b) => new Date(b.tarih) - new Date(a.tarih));
+const tarihYaz = (iso) => new Date(iso).toLocaleString("tr-TR", { timeZone: "Europe/Istanbul", day: "2-digit", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" });
+const gunYaz = (g) => new Date(g + "T12:00:00+03:00").toLocaleDateString("tr-TR", { timeZone: "Europe/Istanbul", day: "numeric", month: "long", year: "numeric", weekday: "long" });
+
+function bildir(mesaj) {
+  const b = document.getElementById("bildirim");
+  b.textContent = mesaj; b.classList.add("gorun");
+  clearTimeout(bildir.z); bildir.z = setTimeout(() => b.classList.remove("gorun"), 2400);
+}
+
+async function kopyala(metin) {
+  try { if (navigator.clipboard && window.isSecureContext) { await navigator.clipboard.writeText(metin); return true; } } catch {}
+  // Eski yöntem: http (güvenli olmayan) adreslerde de çalışır
+  const t = document.createElement("textarea");
+  t.value = metin; t.setAttribute("readonly", "");
+  t.style.cssText = "position:fixed;top:0;left:0;opacity:0;font-size:16px";
+  document.body.appendChild(t);
+  t.focus(); t.select(); t.setSelectionRange(0, metin.length);
+  let ok = false;
+  try { ok = document.execCommand("copy"); } catch {}
+  t.remove();
+  return ok;
+}
+
+const gunAl = (d) => new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Istanbul" }).format(new Date(d));
+const saatAl = (d) => new Intl.DateTimeFormat("tr-TR", { timeZone: "Europe/Istanbul", hour: "2-digit", minute: "2-digit" }).format(new Date(d));
+const gunYazi = (d) => new Intl.DateTimeFormat("tr-TR", { timeZone: "Europe/Istanbul", day: "2-digit", month: "2-digit", year: "numeric" }).format(new Date(d));
+function baslikUret(k) {
+  switch (k.tur) {
+    case "il": return `${k.no} Nolu ${k.il} Uyarısı`;
+    case "deniz": return `${k.no} Nolu Deniz Uyarısı`;
+    case "saatlik": return `Saatlik Rapor · ${gunYazi(k.tarih)} ${saatAl(k.tarih)}`;
+    default: return `${T[k.tur].ad} · ${gunYazi(k.tarih)}`;
+  }
+}
+const pdfUrl = (k) => sb.storage.from("pdf").getPublicUrl(k.pdf_yol).data.publicUrl;
+const dosyaAdi = (k) => k.baslik.replace(/[^\p{L}\p{N} ._-]/gu, "").trim() + ".pdf";
+function hataMetni(e) {
+  const m = (e && e.message) || String(e);
+  if (e && (e.code === "23505" || /duplicate key/i.test(m))) return "Bu numarayla / bu güne ait kayıt zaten var.";
+  if (/row-level security|not authorized|permission denied|jwt/i.test(m)) return "Bu işlem için yetkiniz yok. Çıkış yapıp yeniden giriş yapın.";
+  if (/Failed to fetch|NetworkError|Load failed/i.test(m)) return "Sunucuya ulaşılamadı. İnternet bağlantısını kontrol edin.";
+  return m || "İşlem tamamlanamadı.";
+}
+let sonCekim = 0;
+async function verileriYukle(zorla) {
+  if (!zorla && TUM.length && Date.now() - sonCekim < 5000) return;   // gereksiz sorguları önle
+  const hepsi = [];
+  for (let bas = 0; ; bas += 1000) {                                    // Supabase tek seferde en çok 1000 satır verir
+    const { data, error } = await sb.from("kayitlar").select("*").order("tarih", { ascending: false }).order("id").range(bas, bas + 999);
+    if (error) throw new Error(hataMetni(error));
+    hepsi.push(...data);
+    if (data.length < 1000) break;
+  }
+  TUM = hepsi.map((k) => ({ ...k, yuklemeZamani: k.yukleme_zamani, il: k.il || "", no: k.no || "", metin: k.metin || "", baslik: baslikUret(k), gun: gunAl(k.tarih), saat: saatAl(k.tarih) }));
+  sonCekim = Date.now();
+  document.getElementById("mkurum").textContent = AYAR.kisaAd;
+  document.getElementById("fkurum").textContent = AYAR.kurumAdi;
+  document.getElementById("fil").innerHTML = AYAR.iller.map((il) => `<a href="#/uyarilar/${encodeURIComponent(il)}">${esc(il)}</a>`).join("");
+  document.title = AYAR.siteBasligi + " · " + AYAR.kisaAd;
+}
+const yenile = () => verileriYukle(true);
+
+// Kayıt ekle: önce PDF depoya, sonra satır tabloya. Satır eklenemezse PDF geri silinir.
+async function kayitEkle({ tur, il, no, tarih, metin, dosya }) {
+  const t = T[tur];
+  if (!t) throw new Error("Kayıt türü seçilmedi.");
+  if (!dosya || (dosya.type && dosya.type !== "application/pdf" && !/\.pdf$/i.test(dosya.name))) throw new Error("Yalnızca PDF dosyası yüklenebilir.");
+  if (dosya.size > 25 * 1024 * 1024) throw new Error("PDF 25 MB'tan büyük olamaz.");
+  no = String(no || "").trim();
+  if (t.noGerekli && !no) throw new Error("Uyarı numarası gerekli.");
+  if (t.ilGerekli && !AYAR.iller.includes(il)) throw new Error("İl seçilmedi.");
+  const iso = new Date(tarih).toISOString();
+  const yol = `${crypto.randomUUID()}.pdf`;
+  const y = await sb.storage.from("pdf").upload(yol, dosya, { contentType: "application/pdf", upsert: false });
+  if (y.error) throw new Error(hataMetni(y.error));
+  const { data, error } = await sb.from("kayitlar").insert({ tur, il: t.ilGerekli ? il : null, no: t.noGerekli ? no : null, tarih: iso, metin: String(metin || "").trim(), pdf_yol: yol }).select().single();
+  if (error) { await sb.storage.from("pdf").remove([yol]); throw new Error(hataMetni(error)); }
+  return data;
+}
+async function metinKaydet(id, metin) {
+  const { data, error } = await sb.from("kayitlar").update({ metin: String(metin || "").trim() }).eq("id", id).select();
+  if (error) throw new Error(hataMetni(error));
+  if (!data.length) throw new Error("Bu işlem için yetkiniz yok. Çıkış yapıp yeniden giriş yapın.");
+}
+async function kayitSil(k) {
+  const { data, error } = await sb.from("kayitlar").delete().eq("id", k.id).select();
+  if (error) throw new Error(hataMetni(error));
+  if (!data.length) throw new Error("Bu işlem için yetkiniz yok. Çıkış yapıp yeniden giriş yapın.");
+  await sb.storage.from("pdf").remove([k.pdf_yol]);
+}
+
+/* ---------- Menüler ---------- */
+const MENU = [
+  { yol: "#/",          ad: "Bugün",         ikon: "🏠", kisa: "Bugün" },
+  { yol: "#/uyarilar",  ad: "İl Uyarıları",  ikon: "⚠️", kisa: "Uyarı" },
+  { yol: "#/deniz",     ad: "Deniz Uyarıları", ikon: "🌊", kisa: "Deniz" },
+  { yol: "#/raporlar",  ad: "Raporlar",      ikon: "📊", kisa: "Rapor" },
+  { yol: "#/gun",       ad: "Günlük Arşiv",  ikon: "🗓️", kisa: "Arşiv" },
+];
+function menuCiz() {
+  const k = "#/" + (location.hash.slice(2).split("/")[0] || "");
+  document.getElementById("menu").innerHTML =
+    MENU.map((m) => `<a href="${m.yol}" class="${m.yol === k ? "aktif" : ""}">${m.ad}</a>`).join("") +
+    `<a href="#/yukle" class="ykl ${k === "#/yukle" || k === "#/klasor" ? "aktif" : ""}">＋ Yükle</a>`;
+  document.getElementById("altMenu").innerHTML =
+    MENU.map((m) => `<a href="${m.yol}" class="${m.yol === k ? "aktif" : ""}"><i>${m.ikon}</i>${m.kisa}</a>`).join("");
+}
+
+/* ---------- Liste öğesi ---------- */
+function oge(k, o = {}) {
+  const t = T[k.tur];
+  const tarihGoster = o.tarihGoster ?? ["il", "deniz"].includes(k.tur);
+  const yeni = Date.now() - new Date(k.tarih) < 6 * 3600 * 1000 ? `<span class="rozet yeni">YENİ</span>` : "";
+  const etiket = k.tur === "il" ? k.il : t.ad;
+  const ozet = k.metin ? `<p class="ozet">${esc(k.metin)}</p>` : "";
+  return `<a class="oge t-${t.renk}" href="#/kayit/${k.id}">
+    <div class="sira">
+      <div><b>${esc(k.baslik)}</b>${tarihGoster ? `<span class="zaman">${tarihYaz(k.tarih)}</span>` : ""}</div>
+      <div class="rozetler">${yeni}<span class="rozet tur">${esc(etiket)}</span></div>
+    </div>${ozet}</a>`;
+}
+const listeHtml = (l, o) => (l.length ? `<div class="liste">${l.map((k) => oge(k, o)).join("")}</div>` : `<p class="bos">Kayıt bulunmuyor.</p>`);
+
+/* ---------- Sayfa: Bugün ---------- */
+let FILTRE = "Tümü";
+function sayfaBugun() {
+  const bugun = sirala(TUM.filter((k) => k.gun === AYAR.bugun));
+  const uyarilar = bugun.filter((k) => k.tur === "il" || k.tur === "deniz");
+  const raporlar = bugun.filter((k) => !["il", "deniz"].includes(k.tur));
+  const son = sirala(TUM).slice(0, 6);
+  const cipler = ["Tümü", ...AYAR.iller, "Deniz"];
+  const sonYuk = [...TUM].sort((a, b) => new Date(b.yuklemeZamani) - new Date(a.yuklemeZamani))[0];
+  const sonSaat = sonYuk ? new Date(sonYuk.yuklemeZamani).toLocaleTimeString("tr-TR", { timeZone: "Europe/Istanbul", hour: "2-digit", minute: "2-digit" }) : "—";
+  const gunKisa = new Date(AYAR.bugun + "T12:00:00+03:00").toLocaleDateString("tr-TR", { timeZone: "Europe/Istanbul", day: "numeric", month: "long", weekday: "long" });
+  const ilKutu = AYAR.iller.map((il) => { const n = uyarilar.filter((k) => k.il === il).length;
+    return `<a class="il-kutu ${n ? "var" : ""}" href="#/uyarilar/${encodeURIComponent(il)}"><span>${esc(il)}</span><b>${n}</b></a>`; }).join("")
+    + `<a class="il-kutu deniz ${uyarilar.some((k) => k.tur === "deniz") ? "var" : ""}" href="#/deniz"><span>Deniz</span><b>${uyarilar.filter((k) => k.tur === "deniz").length}</b></a>`;
+  el().innerHTML = `
+    <div class="ozet-seridi sadece-web">
+      <div class="tile"><div class="ik">📅</div><div><b class="kucuk">${gunKisa}</b><span>Bugün</span></div></div>
+      <div class="tile"><div class="ik" style="background:#fdf0e2">⚠️</div><div><b>${uyarilar.length}</b><span>Bugünün uyarısı</span></div></div>
+      <div class="tile"><div class="ik" style="background:#e6effb">📊</div><div><b>${raporlar.length}</b><span>Bugünün raporu</span></div></div>
+      <div class="tile"><div class="ik" style="background:#e8f6ee">🕐</div><div><b>${sonSaat}</b><span>Son yükleme</span></div></div>
+    </div>
+    <input class="arama" id="ara" type="search" placeholder="Ara: uyarı no, il veya metin…">
+    <div id="aramaSonuc"></div>
+    <div id="anaIcerik">
+      <div class="gunbaslik mobil-only"><b>${gunYaz(AYAR.bugun)}</b><span>${bugun.length} kayıt · ${uyarilar.length} uyarı · ${raporlar.length} rapor</span></div>
+      <div class="iki">
+        <section class="sol">
+          <h2>Bugünün Uyarıları <span class="say">${uyarilar.length}</span></h2>
+          <div class="cipler" id="cipler">${cipler.map((c) => `<button class="cip ${c === FILTRE ? "aktif" : ""}" data-f="${esc(c)}">${esc(c)}</button>`).join("")}</div>
+          <div id="uyariListe"></div>
+        </section>
+        <aside class="sag">
+          <h2>Bugünün Raporları <span class="say">${raporlar.length}</span></h2>
+          ${raporlar.length ? listeHtml(raporlar) : `<p class="bos">Bugün için rapor yüklenmedi.</p>`}
+          <div class="sadece-web"><h2>İllere Göre</h2><div class="il-ozet">${ilKutu}</div></div>
+        </aside>
+        <section class="son">
+          <h2>Son Yüklenenler</h2>
+          ${listeHtml(son)}
+        </section>
+      </div>
+    </div>`;
+  const ciz = () => {
+    const uygun = (k) => FILTRE === "Tümü" || (FILTRE === "Deniz" ? k.tur === "deniz" : k.il === FILTRE);
+    const l = uyarilar.filter(uygun);
+    document.getElementById("uyariListe").innerHTML = l.length ? listeHtml(l)
+      : `<p class="bos">Bugün ${FILTRE === "Tümü" ? "" : esc(FILTRE) + " için "}uyarı yayınlanmadı.</p>`;
+  };
+  ciz();
+  document.getElementById("cipler").onclick = (e) => {
+    const f = e.target.dataset.f; if (!f) return;
+    FILTRE = f;
+    document.querySelectorAll(".cip").forEach((c) => c.classList.toggle("aktif", c.dataset.f === f));
+    ciz();
+  };
+  const ara = document.getElementById("ara");
+  ara.oninput = () => {
+    const s = kucuk(ara.value.trim());
+    document.getElementById("anaIcerik").style.display = s ? "none" : "";
+    document.querySelector(".ozet-seridi").style.display = s ? "none" : "";
+    document.getElementById("aramaSonuc").innerHTML = s
+      ? `<h2>Arama Sonuçları</h2>` + listeHtml(sirala(TUM.filter((k) => kucuk(k.baslik + " " + (k.metin || "")).includes(s))))
+      : "";
+  };
+}
+
+/* ---------- Sayfa: İl uyarıları ---------- */
+function sayfaIller() {
+  el().innerHTML = `<h2>İl Uyarıları</h2><div class="izgara">${AYAR.iller.map((il) => {
+    const l = TUM.filter((k) => k.tur === "il" && k.il === il);
+    const sonu = sirala(l)[0];
+    return `<a class="klasor" href="#/uyarilar/${encodeURIComponent(il)}"><div class="ikon">📁</div><b>${esc(il)}</b>
+      <span>${l.length} uyarı${sonu ? `<br>son: ${esc(sonu.no)} nolu` : ""}</span></a>`;
+  }).join("")}</div>`;
+}
+function aramaliListe(baslik, yol, l) {
+  el().innerHTML = `<div class="yol">${yol}</div><h2>${baslik} <span class="say">${l.length}</span></h2>
+    <input class="arama" id="ara" type="search" placeholder="Numara veya metin ara…"><div id="liste">${listeHtml(l)}</div>`;
+  const ara = document.getElementById("ara");
+  ara.oninput = () => {
+    const s = kucuk(ara.value.trim());
+    document.getElementById("liste").innerHTML = listeHtml(l.filter((k) => kucuk(k.baslik + " " + (k.metin || "")).includes(s)));
+  };
+}
+
+/* ---------- Sayfa: Raporlar ---------- */
+function sayfaRaporlar() {
+  const turler = ["omgi", "sabah", "aksam", "saatlik"];
+  el().innerHTML = `<h2>Raporlar</h2><div class="izgara">${turler.map((tr) => {
+    const l = TUM.filter((k) => k.tur === tr);
+    const sonu = sirala(l)[0];
+    return `<a class="klasor" href="#/raporlar/${tr}"><div class="ikon">${T[tr].ikon}</div><b>${esc(T[tr].coklu)}</b>
+      <span>${l.length} kayıt${sonu ? `<br>son: ${esc(sonu.gun.split("-").reverse().join("."))}` : ""}</span></a>`;
+  }).join("")}</div>`;
+}
+
+/* ---------- Sayfa: Günlük arşiv ---------- */
+function sayfaGun(gun) {
+  const g = gun || AYAR.bugun;
+  const l = sirala(TUM.filter((k) => k.gun === g));
+  const grup = [["il", "İl Uyarıları"], ["deniz", "Deniz Uyarıları"], ["omgi", "OMGİ Kontrol"], ["sabah", "Sabah Raporu"], ["aksam", "Akşam Raporu"], ["saatlik", "Saatlik Raporlar"]];
+  const sayi = {}; TUM.forEach((k) => (sayi[k.gun] = (sayi[k.gun] || 0) + 1));
+  const gunler = Object.keys(sayi).sort().reverse().slice(0, 14);
+  el().innerHTML = `<h2>Günlük Arşiv</h2>
+    <div class="gun-duzen">
+      <aside class="gun-yan">
+        <label for="gunSec">Tarih seçin</label><input type="date" id="gunSec" value="${g}" max="${AYAR.bugun}">
+        <div class="sadece-web"><h3>Son günler</h3><div class="gun-liste">${gunler.map((x) => `<a href="#/gun/${x}" class="${x === g ? "aktif" : ""}"><span>${gunYaz(x)}</span><b>${sayi[x]}</b></a>`).join("")}</div></div>
+      </aside>
+      <section class="gun-icerik">
+        <div class="gunbaslik"><b>${gunYaz(g)}</b><span>${l.length} kayıt</span></div>
+        ${l.length ? grup.map(([tr, ad]) => {
+          const p = l.filter((k) => k.tur === tr);
+          return p.length ? `<h3>${T[tr].ikon} ${ad} (${p.length})</h3>${listeHtml(p)}` : "";
+        }).join("") : `<p class="bos">Bu tarihte yüklenmiş kayıt yok.</p>`}
+      </section>
+    </div>`;
+  document.getElementById("gunSec").onchange = (e) => { if (e.target.value) location.hash = "#/gun/" + e.target.value; };
+}
+
+/* ---------- Sayfa: Kayıt detayı ---------- */
+async function sayfaKayit(id) {
+  const k = TUM.find((x) => x.id === id);
+  if (!k) { el().innerHTML = `<p class="bos">Kayıt bulunamadı.</p>`; return; }
+  const t = T[k.tur], yetkili = !!sifreAl();
+  const yol = k.tur === "il" ? `<a href="#/uyarilar">İl Uyarıları</a> › <a href="#/uyarilar/${encodeURIComponent(k.il)}">${esc(k.il)}</a>`
+    : k.tur === "deniz" ? `<a href="#/deniz">Deniz Uyarıları</a>`
+    : `<a href="#/raporlar">Raporlar</a> › <a href="#/raporlar/${k.tur}">${esc(t.coklu)}</a>`;
+  el().innerHTML = `<div class="yol"><a href="#/">Bugün</a> › ${yol}</div>
+    <div class="kart">
+      <div class="kbas"><div><h1>${esc(k.baslik)}</h1><span class="tarih">${tarihYaz(k.tarih)}</span></div>
+        <span class="rozet tur" style="background:var(--acik);color:var(--lacivert)">${esc(t.ad)}</span></div>
+      <div class="detay-grid">
+        <div class="d-sol">
+          <h3>${esc(t.metin)}</h3>
+          <div class="metin ${k.metin ? "" : "bosmetin"}" id="metin">${k.metin ? esc(k.metin) : "Bu kayıt için metin girilmemiş."}</div>
+          <div class="dugmeler" style="margin-top:12px">
+            ${k.metin ? `<button class="dugme d-ana" id="kopyalaMetin">📋 Metni Kopyala</button>` : ""}
+            ${yetkili ? `<button class="dugme d-ikinci" id="duzenle">✏️ Metni Düzenle</button>` : ""}
+          </div>
+        </div>
+        <div class="d-sag">
+          <h3>PDF Dosyası</h3>
+          <div class="dugmeler">
+            <a class="dugme d-ana" id="pdfAc" href="${pdfUrl(k)}" target="_blank" rel="noopener">📄 PDF'i Aç</a>
+            <a class="dugme d-ikinci" id="pdfIndir" href="${pdfUrl(k)}" download="${esc(dosyaAdi(k))}">⬇️ İndir</a>
+            <button class="dugme d-ikinci" id="paylas">📤 PDF'i Paylaş</button>
+          </div>
+          <iframe class="onizleme" id="onizleme" title="PDF önizleme"></iframe>
+        </div>
+      </div>
+      ${yetkili ? `<button class="dugme d-tehlike genis" id="sil">Bu kaydı sil</button>` : ""}
+      <div class="durum" id="durum"></div>
+    </div>`;
+
+  const durum = document.getElementById("durum");
+  const kop = document.getElementById("kopyalaMetin");
+  if (kop) kop.onclick = async () => {
+    if (await kopyala(k.metin)) bildir("Metin kopyalandı");
+    else { const r = document.createRange(); r.selectNodeContents(document.getElementById("metin"));
+      getSelection().removeAllRanges(); getSelection().addRange(r); bildir("Kopyalanamadı, metin seçildi: elle kopyalayın"); }
+  };
+  // PDF'i önceden indir (blob): paylaşırken parmak hareketi süresi dolmasın, indirme/önizleme bu adresten çalışsın
+  let dosya = null;
+  const hazir = fetch(pdfUrl(k)).then((r) => { if (!r.ok) throw new Error("PDF indirilemedi"); return r.blob(); }).then((b) => {
+    const pdf = new Blob([b], { type: "application/pdf" });
+    dosya = new File([pdf], dosyaAdi(k), { type: "application/pdf" });
+    const u = URL.createObjectURL(pdf);
+    const on = document.getElementById("onizleme"), ac = document.getElementById("pdfAc"), ind = document.getElementById("pdfIndir");
+    if (on) on.src = u; if (ac) ac.href = u; if (ind) ind.href = u;
+  }).catch(() => { const on = document.getElementById("onizleme"); if (on) on.src = pdfUrl(k); });
+  document.getElementById("paylas").onclick = async () => {
+    await hazir;
+    if (dosya && navigator.canShare && navigator.canShare({ files: [dosya] })) {
+      try { await navigator.share({ files: [dosya], title: k.baslik }); }
+      catch (e) { if (!e || e.name !== "AbortError") bildir("PDF paylaşılamadı"); }
+      return;
+    }
+    // Bu cihaz/tarayıcı dosya paylaşmayı desteklemiyor (ör. bilgisayar): PDF'i indir
+    if (dosya) {
+      const a = document.createElement("a"); a.href = URL.createObjectURL(dosya); a.download = dosya.name;
+      document.body.appendChild(a); a.click(); a.remove();
+      bildir("Bu cihaz paylaşımı desteklemiyor, PDF indirildi");
+    } else bildir("PDF alınamadı, tekrar deneyin");
+  };
+  const duz = document.getElementById("duzenle");
+  if (duz) duz.onclick = () => {
+    document.getElementById("metin").outerHTML = `<textarea id="metinKutu" rows="9">${esc(k.metin || "")}</textarea>`;
+    duz.textContent = "💾 Kaydet";
+    duz.onclick = async () => {
+      try {
+        await metinKaydet(k.id, document.getElementById("metinKutu").value);
+        await yenile(); sayfaKayit(id); bildir("Metin kaydedildi");
+      } catch (e) { durum.innerHTML = `<span class="hata">${esc(e.message)}</span>`; }
+    };
+  };
+  const sil = document.getElementById("sil");
+  if (sil) sil.onclick = async () => {
+    if (!confirm(`"${k.baslik}" silinsin mi?\nBu işlem geri alınamaz.`)) return;
+    try {
+      await kayitSil(k);
+      await yenile(); location.hash = "#/"; bildir("Kayıt silindi");
+    } catch (e) { durum.innerHTML = `<span class="hata">${esc(e.message)}</span>`; }
+  };
+}
+
+/* ---------- Sayfa: Yükleme ---------- */
+function sayfaYukle() {
+  if (!genis()) {
+    el().innerHTML = `<h2>Yükleme bilgisayardan yapılır</h2><div class="kart dar"><p style="margin:0">Uyarı ve rapor yükleme yalnızca bilgisayardaki web sitesinden yapılır. Telefonda kayıtları görüntüleyebilir, kopyalayabilir ve paylaşabilirsiniz.</p><a class="dugme d-ana genis" style="margin-top:14px" href="#/">Ana sayfaya dön</a></div>`;
+    return;
+  }
+  if (!OTURUM) {
+    el().innerHTML = `<h2>Yetkili Girişi</h2><div class="kart dar">
+      <p style="margin-top:0;color:var(--soluk);font-size:14px">Uyarı ve rapor yüklemek için giriş yapın. Görüntüleme herkese açıktır.</p>
+      <label>E-posta</label><input type="email" id="eposta" autocomplete="username">
+      <label>Parola</label><input type="password" id="sifre" autocomplete="current-password">
+      <button class="dugme d-ana genis" id="gir">Giriş</button><div class="durum" id="durum"></div></div>`;
+    const gir = async () => {
+      const d = document.getElementById("durum"); d.textContent = "Giriş yapılıyor…";
+      const { error } = await sb.auth.signInWithPassword({ email: document.getElementById("eposta").value.trim(), password: document.getElementById("sifre").value });
+      if (error) { d.innerHTML = `<span class="hata">${/invalid login/i.test(error.message) ? "E-posta veya parola hatalı." : esc(hataMetni(error))}</span>`; return; }
+      bildir("Giriş yapıldı");   // oturum olayı sayfayı yeniler
+    };
+    document.getElementById("gir").onclick = gir;
+    document.getElementById("sifre").onkeydown = (e) => { if (e.key === "Enter") gir(); };
+    return;
+  }
+  const simdi = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+  el().innerHTML = `<h2>Yeni Kayıt Yükle</h2>
+    <a class="klasor-kisayol" href="#/klasor"><span>📁</span><div><b>Klasörden Yükle</b><small>Bilgisayardaki bir klasörden birçok PDF'i tek seferde yükleyin</small></div><i>›</i></a>
+    <form class="kart dar" id="form">
+      <label>Kayıt türü</label>
+      <select id="tur">${Object.entries(T).map(([k, v]) => `<option value="${k}">${v.ikon} ${esc(v.ad)}</option>`).join("")}</select>
+      <div id="ilAlan"><label>İl</label><select id="il">${AYAR.iller.map((i) => `<option>${esc(i)}</option>`).join("")}</select></div>
+      <div id="noAlan"><label>Uyarı numarası</label><input id="no" inputmode="numeric" placeholder="ör. 159" maxlength="20"></div>
+      <label>Tarih ve saat</label><input type="datetime-local" id="tarih" value="${simdi}" required>
+      <label id="metinEtiket">Vali Mesajı</label>
+      <textarea id="metin" rows="7" placeholder="Metni buraya yapıştırın (isteğe bağlı)"></textarea>
+      <label>PDF dosyası</label><input type="file" id="pdf" accept="application/pdf" required>
+      <button class="dugme d-ana genis" type="submit" id="gonder">Yükle</button>
+      <button class="dugme d-ikinci genis" type="button" id="cikis">Çıkış yap</button>
+      <div class="durum" id="durum"></div></form>`;
+  const tur = document.getElementById("tur");
+  const guncelle = () => {
+    const t = T[tur.value];
+    document.getElementById("ilAlan").style.display = t.ilGerekli ? "" : "none";
+    document.getElementById("noAlan").style.display = t.noGerekli ? "" : "none";
+    document.getElementById("metinEtiket").textContent = t.metin;
+  };
+  tur.onchange = guncelle; guncelle();
+  document.getElementById("cikis").onclick = async () => { await sb.auth.signOut(); };
+  document.getElementById("form").onsubmit = async (e) => {
+    e.preventDefault();
+    const durum = document.getElementById("durum"), btn = document.getElementById("gonder");
+    btn.disabled = true; durum.textContent = "Yükleniyor…";
+    try {
+      const k = await kayitEkle({ tur: tur.value, il: document.getElementById("il").value, no: document.getElementById("no").value,
+        tarih: new Date(document.getElementById("tarih").value + ":00+03:00"), metin: document.getElementById("metin").value, dosya: document.getElementById("pdf").files[0] });
+      await yenile(); location.hash = "#/kayit/" + k.id; bildir("Yüklendi");
+    } catch (err) {
+      durum.innerHTML = `<span class="hata">${esc(err.message)}</span>`; btn.disabled = false;
+    }
+  };
+}
+
+
+/* ---------- Sayfa: Klasörden toplu yükleme ---------- */
+const fold = (s) => String(s).toLocaleLowerCase("tr").replace(/ı/g, "i").replace(/ş/g, "s").replace(/ğ/g, "g").replace(/ü/g, "u").replace(/ö/g, "o").replace(/ç/g, "c");
+function trParcalar(d) {
+  const p = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Istanbul", hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }).formatToParts(d).map((x) => [x.type, x.value]));
+  return { gun: `${p.year}-${p.month}-${p.day}`, saat: `${p.hour}:${p.minute}` };
+}
+function dosyaTahmin(ad, sonDegisim) {
+  const base = ad.replace(/\.pdf$/i, ""), f = fold(base);
+  let tur = "", il = AYAR.iller[0];
+  if (f.includes("deniz")) tur = "deniz";
+  else if (f.includes("omgi")) tur = "omgi";
+  else if (f.includes("saatlik")) tur = "saatlik";
+  else if (f.includes("sabah")) tur = "sabah";
+  else if (f.includes("aksam")) tur = "aksam";
+  else { const i = AYAR.iller.find((x) => f.includes(fold(x))); if (i) { tur = "il"; il = i; } }
+  // tarih
+  let gun = null, kalan = f, m;
+  if ((m = f.match(/(\d{1,2})[.\-_](\d{1,2})[.\-_](\d{4})/))) { gun = `${m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}`; kalan = f.replace(m[0], " "); }
+  else if ((m = f.match(/(\d{4})[.\-_](\d{1,2})[.\-_](\d{1,2})/))) { gun = `${m[1]}-${m[2].padStart(2, "0")}-${m[3].padStart(2, "0")}`; kalan = f.replace(m[0], " "); }
+  else if ((m = f.match(/(?<!\d)(\d{2})(\d{2})(20\d{2})(?!\d)/)) && +m[1] <= 31 && +m[2] <= 12) { gun = `${m[3]}-${m[2]}-${m[1]}`; kalan = f.replace(m[0], " "); }
+  const son = trParcalar(new Date(sonDegisim));
+  let saat = son.saat;
+  if (tur === "saatlik") { const t = kalan.match(/(?<!\d)(\d{1,2})[:.\-_]?(\d{2})(?!\d)/); if (t && +t[1] < 24 && +t[2] < 60) saat = `${t[1].padStart(2, "0")}:${t[2]}`; }
+  const no = (tur === "il" || tur === "deniz") ? ((kalan.match(/\d+/) || [""])[0]) : "";
+  return { tur, il, no, tarih: `${gun || son.gun}T${saat}`, tarihKaynak: gun ? "dosya adı" : "dosya tarihi" };
+}
+function varMi(r) {
+  const t = T[r.tur]; if (!t) return false;
+  const gun = r.tarih.slice(0, 10);
+  if (t.noGerekli) return TUM.some((k) => k.tur === r.tur && (k.il || "") === (t.ilGerekli ? r.il : "") && k.no === String(r.no).trim());
+  if (t.gunlukTek) return TUM.some((k) => k.tur === r.tur && k.gun === gun);
+  return TUM.some((k) => k.tur === r.tur && k.tarih.slice(0, 16) === new Date(r.tarih + ":00+03:00").toISOString().slice(0, 16));
+}
+// Seçilen klasörün hatırlanması (yalnızca Chrome/Edge)
+const idb = {
+  ac: () => new Promise((ok, hata) => { const r = indexedDB.open("arsiv", 1); r.onupgradeneeded = () => r.result.createObjectStore("k"); r.onsuccess = () => ok(r.result); r.onerror = () => hata(r.error); }),
+  async al() { try { const d = await this.ac(); return await new Promise((ok) => { const q = d.transaction("k").objectStore("k").get("klasor"); q.onsuccess = () => ok(q.result); q.onerror = () => ok(null); }); } catch { return null; } },
+  async koy(v) { try { const d = await this.ac(); d.transaction("k", "readwrite").objectStore("k").put(v, "klasor"); } catch {} },
+};
+async function klasorGez(handle, yol = "", derinlik = 0, cikti = []) {
+  for await (const [ad, h] of handle.entries()) {
+    if (h.kind === "file") cikti.push({ ad, yol: yol + ad, al: () => h.getFile() });
+    else if (derinlik < 2 && !ad.startsWith(".")) await klasorGez(h, yol + ad + "/", derinlik + 1, cikti);
+  }
+  return cikti;
+}
+
+function sayfaKlasor() {
+  if (!genis()) return sayfaYukle();
+  if (!OTURUM) { location.hash = "#/yukle"; return; }
+  el().innerHTML = `<div class="yol"><a href="#/yukle">Yükle</a> › Klasörden Yükle</div>
+    <h2>Klasörden Yükle</h2>
+    <div class="kart">
+      <p style="margin-top:0;color:var(--soluk);font-size:14px">Bilgisayardaki bir klasörü seçin. İçindeki PDF'ler bulunur; tür, il, numara ve tarih <b>dosya adından tahmin edilir</b>. Yüklemeden önce hepsini kontrol edip düzeltebilirsiniz. Aynı adlı <b>.txt</b> dosyası varsa içeriği Vali Mesajı olarak alınır.</p>
+      <div class="dugmeler">
+        <button class="dugme d-ana" id="klasorSec">📁 Klasör Seç</button>
+        <button class="dugme d-ikinci" id="sonKlasor" style="display:none"></button>
+      </div>
+      <input type="file" id="klasorGiris" webkitdirectory multiple style="display:none">
+      <div class="durum" id="durum"></div>
+    </div>
+    <div id="satirlar"></div>`;
+  const durum = document.getElementById("durum");
+  let satirlar = [];
+
+  const hazirla = async (dosyalar) => {
+    durum.textContent = "Dosyalar okunuyor…";
+    const pdfler = dosyalar.filter((d) => /\.pdf$/i.test(d.ad));
+    const txt = {};
+    for (const d of dosyalar.filter((x) => /\.txt$/i.test(x.ad))) txt[fold(d.ad.replace(/\.txt$/i, ""))] = d;
+    satirlar = [];
+    for (const d of pdfler) {
+      const dosya = await d.al();
+      const g = dosyaTahmin(d.ad, dosya.lastModified);
+      let metin = "";
+      const e = txt[fold(d.ad.replace(/\.pdf$/i, ""))];
+      if (e) { try { metin = (await (await e.al()).text()).trim(); } catch {} }
+      const r = { dosya, ad: d.ad, yol: d.yol, ...g, metin, durum: "", sec: true };
+      r.zatenVar = varMi(r);
+      r.sec = !r.zatenVar && !!r.tur;
+      satirlar.push(r);
+    }
+    satirlar.sort((a, b) => b.tarih.localeCompare(a.tarih));
+    durum.textContent = pdfler.length ? "" : "Bu klasörde PDF bulunamadı.";
+    ciz();
+  };
+
+  const secenekTur = (v) => `<option value="">— seçin —</option>` + Object.entries(T).map(([k, t]) => `<option value="${k}" ${k === v ? "selected" : ""}>${esc(t.ad)}</option>`).join("");
+  const satirHtml = (r, i) => {
+    const t = T[r.tur] || {};
+    return `<div class="satir ${r.durum === "tamam" ? "tamam" : r.durum.startsWith("Hata") ? "hatali" : ""}" data-i="${i}">
+      <div class="satir-ust"><label class="sec"><input type="checkbox" data-a="sec" ${r.sec ? "checked" : ""} ${r.durum === "tamam" ? "disabled" : ""}><span class="dosyaad">${esc(r.ad)}</span></label>
+        <span class="satir-durum">${r.durum === "tamam" ? "✅ Yüklendi" : r.durum ? esc(r.durum) : r.zatenVar ? "Zaten yüklü" : !r.tur ? "Tür seçin" : ""}</span></div>
+      <div class="satir-alanlar">
+        <select data-a="tur">${secenekTur(r.tur)}</select>
+        ${t.ilGerekli ? `<select data-a="il">${AYAR.iller.map((x) => `<option ${x === r.il ? "selected" : ""}>${esc(x)}</option>`).join("")}</select>` : ""}
+        ${t.noGerekli ? `<input data-a="no" inputmode="numeric" placeholder="No" value="${esc(r.no)}" maxlength="20">` : ""}
+        <input type="datetime-local" data-a="tarih" value="${esc(r.tarih)}">
+      </div>
+      <details><summary>${r.metin ? "Metin var (" + r.metin.length + " karakter)" : "Metin ekle"}</summary><textarea data-a="metin" rows="4" placeholder="${esc(t.metin || "Metin")}">${esc(r.metin)}</textarea></details>
+    </div>`;
+  };
+  const ciz = () => {
+    const kap = document.getElementById("satirlar");
+    if (!satirlar.length) { kap.innerHTML = ""; return; }
+    const n = satirlar.filter((r) => r.sec && r.durum !== "tamam").length;
+    kap.innerHTML = `<div class="toplu"><b>${satirlar.length} PDF bulundu</b>
+      <span>${satirlar.filter((r) => r.zatenVar).length} zaten yüklü · ${satirlar.filter((r) => !r.tur).length} türü belirsiz</span></div>
+      <div class="satirlar" id="liste">${satirlar.map(satirHtml).join("")}</div>
+      <button class="dugme d-ana genis" id="hepsiniYukle" ${n ? "" : "disabled"}>⬆️ Seçilenleri Yükle (${n})</button>`;
+    document.getElementById("hepsiniYukle").onclick = yukleHepsi;
+  };
+  const kapsayici = document.getElementById("satirlar");
+  kapsayici.addEventListener("change", degis);
+  kapsayici.addEventListener("input", degis);
+  function degis(e) {
+    const a = e.target.dataset && e.target.dataset.a, satir = e.target.closest && e.target.closest(".satir");
+    if (!a || !satir) return;
+    const r = satirlar[+satir.dataset.i];
+    if (a === "sec") r.sec = e.target.checked;
+    else if (a === "tur") { r.tur = e.target.value; r.zatenVar = varMi(r); r.sec = !!r.tur && !r.zatenVar; ciz(); return; }
+    else { r[a] = e.target.value; if (a !== "metin") r.zatenVar = varMi(r); }
+    if (a === "sec") { const n = satirlar.filter((x) => x.sec && x.durum !== "tamam").length; const b = document.getElementById("hepsiniYukle"); b.textContent = `⬆️ Seçilenleri Yükle (${n})`; b.disabled = !n; }
+  }
+  async function yukleHepsi() {
+    const btn = document.getElementById("hepsiniYukle"); btn.disabled = true;
+    let basarili = 0, hata = 0;
+    for (let i = 0; i < satirlar.length; i++) {
+      const r = satirlar[i]; if (!r.sec || r.durum === "tamam") continue;
+      const t = T[r.tur];
+      const kutu = document.querySelector(`.satir[data-i="${i}"] .satir-durum`);
+      if (!t) { r.durum = "Hata: tür seçilmedi"; hata++; continue; }
+      kutu.textContent = "Yükleniyor…";
+      try { await kayitEkle({ tur: r.tur, il: r.il, no: r.no, tarih: new Date(r.tarih + ":00+03:00"), metin: r.metin, dosya: r.dosya }); r.durum = "tamam"; basarili++; }
+      catch (e) { r.durum = "Hata: " + e.message; hata++; }
+    }
+    await yenile();
+    satirlar.forEach((r) => { if (r.durum !== "tamam") r.zatenVar = varMi(r); });
+    ciz();
+    bildir(`${basarili} yüklendi${hata ? ", " + hata + " hata" : ""}`);
+  }
+
+  // Klasör seçme
+  const giris = document.getElementById("klasorGiris");
+  giris.onchange = () => hazirla([...giris.files].map((f) => ({ ad: f.name, yol: f.webkitRelativePath || f.name, al: async () => f })));
+  document.getElementById("klasorSec").onclick = async () => {
+    if (window.showDirectoryPicker) {
+      try { const h = await showDirectoryPicker({ mode: "read" }); idb.koy(h); hazirla(await klasorGez(h)); } catch {}
+    } else giris.click();
+  };
+  idb.al().then((h) => {
+    if (!h || !h.requestPermission) return;
+    const b = document.getElementById("sonKlasor");
+    b.style.display = ""; b.textContent = `🔄 "${h.name}" klasörünü yeniden tara`;
+    b.onclick = async () => {
+      try { if ((await h.requestPermission({ mode: "read" })) === "granted") hazirla(await klasorGez(h)); } catch { durum.innerHTML = `<span class="hata">Klasöre erişilemedi. Yeniden seçin.</span>`; }
+    };
+  });
+}
+
+/* ---------- Yönlendirme ---------- */
+async function yonlendir() {
+  const p = decodeURIComponent(location.hash.slice(1) || "/").split("/").filter(Boolean);
+  window.scrollTo(0, 0);
+  try {
+    await verileriYukle();
+  } catch (e) { el().innerHTML = `<p class="bos">Veriler alınamadı: ${esc(e.message)}</p>`; return; }
+  menuCiz();
+  document.body.dataset.sayfa = p.length ? "ic" : "ana";
+  if (!p.length) return sayfaBugun();
+  switch (p[0]) {
+    case "uyarilar": return p[1] ? aramaliListe(`${p[1]} Uyarıları`, `<a href="#/">Bugün</a> › <a href="#/uyarilar">İl Uyarıları</a>`, sirala(TUM.filter((k) => k.tur === "il" && k.il === p[1]))) : sayfaIller();
+    case "deniz": return aramaliListe("Deniz Uyarıları", `<a href="#/">Bugün</a>`, sirala(TUM.filter((k) => k.tur === "deniz")));
+    case "raporlar": return p[1] && T[p[1]] ? aramaliListe(T[p[1]].coklu, `<a href="#/">Bugün</a> › <a href="#/raporlar">Raporlar</a>`, sirala(TUM.filter((k) => k.tur === p[1]))) : sayfaRaporlar();
+    case "gun": return sayfaGun(p[1]);
+    case "kayit": return sayfaKayit(p[1]);
+    case "yukle": return sayfaYukle();
+    case "klasor": return sayfaKlasor();
+    default: return sayfaBugun();
+  }
+}
+window.addEventListener("hashchange", yonlendir);
+window.addEventListener("resize", (() => { let w = genis(); return () => { if (genis() !== w) { w = genis(); sb.auth.onAuthStateChange((olay, oturum) => {
+  const onceki = !!OTURUM; OTURUM = oturum ? oturum.user : null;
+  if (olay === "INITIAL_SESSION") return;
+  if (!!OTURUM !== onceki) yonlendir().catch(() => {});
+});
+sb.auth.getSession().then(({ data }) => { OTURUM = data.session ? data.session.user : null; }).catch(() => {}).finally(() => yonlendir()); } }; })());
+setInterval(() => {
+  const ana = !location.hash || location.hash === "#/";
+  const ara = document.getElementById("ara");
+  if (ana && !(ara && ara.value) && !document.hidden) yonlendir().catch(() => {});
+}, 60000);
+sb.auth.onAuthStateChange((olay, oturum) => {
+  const onceki = !!OTURUM; OTURUM = oturum ? oturum.user : null;
+  if (olay === "INITIAL_SESSION") return;
+  if (!!OTURUM !== onceki) yonlendir().catch(() => {});
+});
+sb.auth.getSession().then(({ data }) => { OTURUM = data.session ? data.session.user : null; }).catch(() => {}).finally(() => yonlendir());

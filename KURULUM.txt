@@ -1,0 +1,47 @@
+UYARI VE RAPOR ARŞİVİ – ÜCRETSİZ YAYINA ALMA (GitHub Pages + Supabase)
+======================================================================
+Toplam ~20 dakika. Kredi kartı gerekmez. Sırayla yapın.
+
+A) SUPABASE (veriler + PDF'ler + giriş) ----------------------------
+1. supabase.com > "Start your project" > GitHub veya e-posta ile üye olun.
+2. "New project": ad = uyari-arsivi, güçlü bir veritabanı şifresi belirleyin
+   (bir yere not edin, kimseyle paylaşmayın), bölge = Frankfurt (Central EU).
+   Proje hazır olana dek ~2 dk bekleyin.
+3. Sol menü > Authentication > Users > "Add user" > "Create new user":
+   - E-posta: yükleme yapacak ortak adres (örn. samsun10@... ) 
+   - Parola: yüklemede kullanacağınız parola
+   - "Auto Confirm User" kutusunu İŞARETLEYİN > Create.
+4. kurulum.sql dosyasını Not Defteri ile açın. En üstteki 'yukleme@ornek.com'
+   yazısını 3. adımdaki e-posta ile DEĞİŞTİRİN (tırnaklar kalsın).
+5. Sol menü > SQL Editor > New query > dosyanın TAMAMINI yapıştırın > RUN.
+   "Success" görmelisiniz.
+6. Sol menü > Project Settings > API:
+   - "Project URL"  (https://xxxx.supabase.co)
+   - "anon public" anahtarı (uzun yazı)  -> bunları kopyalayın.
+   (service_role anahtarını ASLA kullanmayın/paylaşmayın.)
+7. config.js dosyasını Not Defteri ile açın, ilk iki satıra 6. adımdaki
+   iki değeri yapıştırın, kaydedin.
+
+B) GITHUB PAGES (siteyi yayınlayan yer) ---------------------------
+1. github.com'da bölge adına hesap açın (ücretsiz).
+2. New repository: ad = uyari-arsivi, "Public" seçili > Create.
+3. "uploading an existing file" bağlantısı > bu klasördeki TÜM dosyaları
+   (vendor klasörü ve .nojekyll dahil) sürükleyin > Commit changes.
+   (vendor klasörü sürüklenmezse: Add file > Upload files ile klasörü ayrıca yükleyin.)
+4. Settings > Pages > Source: "Deploy from a branch" > Branch: main, / (root) > Save.
+5. 1-2 dk sonra adres görünür:  https://KULLANICIADI.github.io/uyari-arsivi/
+   Bu adresi personele gönderin (telefona "Ana ekrana ekle" yapılabilir).
+
+C) KULLANIM --------------------------------------------------------
+- Yükleme: bilgisayarda siteyi açın > "+ Yükle" > e-posta/parola ile girin.
+  "Klasörden Yükle" ile çok sayıda PDF tek seferde yüklenir (Chrome/Edge).
+- Telefon: yalnızca görüntüleme/kopyalama/paylaşma. "PDF'i Paylaş" PDF dosyasının
+  kendisini WhatsApp vb. uygulamalara gönderir (site https olduğu için çalışır).
+
+D) DİKKAT ----------------------------------------------------------
+- Site ve PDF'ler herkese açıktır (adresi bilen görür). Yükleme/silme ise
+  yalnızca giriş yapan kullanıcıya açıktır. Gizli bilgi yüklemeyin.
+- Supabase ücretsiz planda 1 hafta hiç kullanılmayan proje duraklatılabilir;
+  siteyi her gün kullanacağınız için sorun olmaz. Duraklarsa panelden "Restore" denir.
+- Ücretsiz plan limitleri (depolama/trafik) zamanla değişebilir; supabase.com/pricing
+  sayfasından kontrol edin.
