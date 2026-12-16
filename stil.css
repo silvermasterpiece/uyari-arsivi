@@ -421,3 +421,6 @@ html[data-tema="koyu"] .mbaslik b,html[data-tema="koyu"] .mbaslik small{color:#f
 
 .satir-yol{font-size:12px;color:var(--soluk);margin-bottom:2px;word-break:break-all}
 .satir-yol:empty{display:none}
+
+.vm-alan{margin-top:10px}.vm-alan label{display:block;font-weight:700;font-size:14.5px;margin-bottom:5px}.vm-alan small{font-weight:400;opacity:.75}
+.vm-alan textarea{width:100%;box-sizing:border-box;padding:10px;font-size:15px;border:2px solid var(--mavi,#1f6fb2);border-radius:10px;font-family:inherit;resize:vertical}

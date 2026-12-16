@@ -150,7 +150,7 @@ async function verileriYukle(zorla) {
   TUM = hepsi.map((k) => ({ ...k, yuklemeZamani: k.yukleme_zamani, il: k.il || "", no: k.no || "", metin: temizMetin(k.metin), baslik: baslikUret(k), gun: gunAl(k.tarih), saat: saatAl(k.tarih) }));
   sonCekim = Date.now();
   document.getElementById("mkurum").textContent = AYAR.kisaAd;
-  document.getElementById("fkurum").textContent = AYAR.kurumAdi + " · sürüm 17";
+  document.getElementById("fkurum").textContent = AYAR.kurumAdi + " · sürüm 18";
   document.getElementById("fil").innerHTML = AYAR.iller.map((il) => `<a href="#/uyarilar/${encodeURIComponent(il)}">${esc(il)}</a>`).join("");
   document.title = AYAR.siteBasligi + " · " + AYAR.kisaAd;
 }
@@ -742,7 +742,8 @@ function sayfaKlasor() {
         ${t.noGerekli ? `<input data-a="no" inputmode="numeric" placeholder="No" value="${esc(r.no)}" maxlength="20">` : ""}
         <input type="datetime-local" data-a="tarih" value="${esc(r.tarih)}">
       </div>
-      <details><summary>${r.metin ? "Metin var (" + r.metin.length + " karakter)" : "Metin ekle"}</summary><textarea data-a="metin" rows="4" placeholder="${esc(t.metin || "Metin")}">${esc(r.metin)}</textarea></details>
+      ${MESAJLI.includes(r.tur) ? `<div class="vm-alan"><label>💬 Vali Mesajı <small>(WhatsApp’tan kopyalayıp buraya yapıştırın)</small></label><textarea data-a="metin" rows="5" placeholder="Vali Mesajı’nı buraya yapıştırın">${esc(r.metin)}</textarea></div>`
+        : `<details><summary>${r.metin ? "Metin var (" + r.metin.length + " karakter)" : "Metin ekle"}</summary><textarea data-a="metin" rows="4" placeholder="${esc(t.metin || "Metin")}">${esc(r.metin)}</textarea></details>`}
     </div>`;
   };
   const ciz = () => {
