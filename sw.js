@@ -1,5 +1,5 @@
 /* Service worker: uygulama gibi yükleme + anlık bildirim */
-const SURUM = "v1";
+const SURUM = "v2";
 const ONBELLEK = "arsiv-" + SURUM;
 
 self.addEventListener("install", () => self.skipWaiting());
@@ -34,7 +34,7 @@ self.addEventListener("push", (e) => {
     icon: "ikon-192.png",
     badge: "ikon-192.png",
     tag: v.tag || undefined,        // aynı kayıt iki kez bildirilmesin
-    data: { url: v.url || "./" },
+    data: { url: v.url || "./", pdf: v.pdf || "" },
     lang: "tr",
     requireInteraction: !!v.onemli,  // önemli uyarılar kullanıcı kapatana kadar kalır
   }));
@@ -42,7 +42,11 @@ self.addEventListener("push", (e) => {
 
 self.addEventListener("notificationclick", (e) => {
   e.notification.close();
-  const hedef = new URL((e.notification.data && e.notification.data.url) || "./", self.registration.scope).href;
+  const d = e.notification.data || {};
+  const mobil = /Android|iPhone|iPad|iPod/i.test(self.navigator.userAgent);
+  // Telefonda dokununca PDF doğrudan açılır; bilgisayarda kaydın sayfası açılır
+  if (mobil && d.pdf) { e.waitUntil(self.clients.openWindow(d.pdf)); return; }
+  const hedef = new URL(d.url || "./", self.registration.scope).href;
   e.waitUntil((async () => {
     const acik = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
     for (const c of acik) {

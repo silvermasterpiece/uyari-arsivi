@@ -330,3 +330,21 @@ textarea{line-height:1.5;resize:vertical}
 .bildirim-kart:has(.dugmeler:empty){padding-bottom:6px}
 @media (min-width:860px){.bildirim-kart p{font-size:17px}}
 .bildirim-kart .durum:empty{display:none}
+
+/* Müdür onayı */
+.rozet.onay{background:#e3f6ea;color:#1b7a43}
+.rozet.bekle{background:#fff1dc;color:#b5620a}
+.onay-durum{display:inline-block;padding:9px 14px;border-radius:12px;font-weight:600;font-size:14.5px;margin-bottom:12px}
+.onay-durum.tamam{background:#e3f6ea;color:#1b7a43}
+.onay-durum.bekle{background:#fff1dc;color:#b5620a}
+.onay-dugme{background:#1b7a43}
+.onay-kart{margin-bottom:12px;padding:14px 16px}
+.onay-baslik{display:flex;flex-direction:column;gap:2px;color:inherit}
+.onay-baslik .zaman{font-size:13.5px;color:var(--soluk)}
+.onay-kart .dugmeler{margin-top:10px;align-items:center}
+.onay-ozet.var{border-left-color:#b5620a;background:#fffaf2}
+.onay-ozet{display:block;color:inherit}
+.sayi{display:inline-block;background:#fff1dc;color:#b5620a;border-radius:999px;padding:2px 12px;font-size:.75em;vertical-align:middle}
+.yetki{margin-top:10px;font-size:13px}
+.yetki a{color:inherit;opacity:.75;text-decoration:underline}
+@media (min-width:860px){.onay-durum{font-size:17px}.yetki{font-size:16px}}

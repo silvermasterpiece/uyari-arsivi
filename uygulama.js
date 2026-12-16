@@ -9,13 +9,14 @@ if (!window.supabase) kurulumHatasi("vendor/supabase.js dosyası yüklenemedi. G
 if (!window.SUPABASE_URL || !/^https:\/\/[a-z0-9]+\.supabase\.co\/?$/i.test(window.SUPABASE_URL)) kurulumHatasi("config.js içindeki SUPABASE_URL hatalı veya değiştirilmemiş. Supabase'deki proje adresini (https://....supabase.co) yapıştırın.");
 if (!window.SUPABASE_ANON_KEY || /BURAYA/.test(window.SUPABASE_ANON_KEY)) kurulumHatasi("config.js içindeki SUPABASE_ANON_KEY değiştirilmemiş. Supabase > Project Settings > API Keys sayfasındaki Publishable key'i yapıştırın.");
 const sb = window.supabase.createClient(window.SUPABASE_URL, window.SUPABASE_ANON_KEY, { auth: { persistSession: true, autoRefreshToken: true } });
-let OTURUM = null;                       // giriş yapmış kullanıcı (yalnızca web'de kullanılır)
+let OTURUM = null;                       // giriş yapmış kullanıcı
+let ROL = null;                          // "yukleyen" | "mudur" | null (sunucu belirler)
 Object.defineProperty(AYAR, "bugun", { get: () => new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Istanbul" }).format(new Date()) });
 const genis = () => window.matchMedia("(min-width:860px)").matches;
 const el = () => document.getElementById("icerik");
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const sifreAl = () => (OTURUM && genis() ? "ok" : "");
+const sifreAl = () => (ROL === "yukleyen" && genis() ? "ok" : "");   // düzenleme/silme yalnızca web'de, yükleyen hesapla
 const kucuk = (s) => String(s).toLocaleLowerCase("tr");
 const sirala = (l) => [...l].sort((a, b) => new Date(b.tarih) - new Date(a.tarih));
 const tarihYaz = (iso) => new Date(iso).toLocaleString("tr-TR", { timeZone: "Europe/Istanbul", day: "2-digit", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" });
@@ -79,6 +80,14 @@ async function verileriYukle(zorla) {
   document.title = AYAR.siteBasligi + " · " + AYAR.kisaAd;
 }
 const yenile = () => verileriYukle(true);
+const ONAYLI_TURLER = ["il", "deniz"];                       // müdür onayı yalnızca uyarılar için
+const onayBekliyor = (k) => ONAYLI_TURLER.includes(k.tur) && !k.onay_zamani;
+async function rolAl() { const { data, error } = await sb.rpc("rol"); return error ? null : data; }
+async function oturumGuncelle(user) { OTURUM = user || null; ROL = user ? await rolAl().catch(() => null) : null; }
+async function kayitOnayla(id, onay) {
+  const { error } = await sb.rpc("kayit_onayla", { p_id: id, p_onay: onay });
+  if (error) throw new Error(hataMetni(error));
+}
 
 // Kayıt ekle: önce PDF depoya, sonra satır tabloya. Satır eklenemezse PDF geri silinir.
 async function kayitEkle({ tur, il, no, tarih, metin, dosya }) {
@@ -121,12 +130,16 @@ function menuCiz() {
   const k = "#/" + (location.hash.slice(2).split("/")[0] || "");
   document.getElementById("menu").innerHTML =
     MENU.map((m) => `<a href="${m.yol}" class="${m.yol === k ? "aktif" : ""}">${m.ad}</a>`).join("") +
+    (ROL === "mudur" ? `<a href="#/onay" class="${k === "#/onay" ? "aktif" : ""}">✅ Onay${TUM.filter(onayBekliyor).length ? ` (${TUM.filter(onayBekliyor).length})` : ""}</a>` : "") +
     `<a href="#/yukle" class="ykl ${k === "#/yukle" || k === "#/klasor" ? "aktif" : ""}">＋ Yükle</a>`;
+  const y = document.getElementById("yetki");
+  if (y) y.innerHTML = OTURUM ? `<a href="#/giris">${ROL === "mudur" ? "Müdür" : ROL === "yukleyen" ? "Yetkili" : "Hesap"} oturumu · Çıkış</a>` : `<a href="#/giris">Yetkili girişi</a>`;
   document.getElementById("altMenu").innerHTML =
     MENU.map((m) => `<a href="${m.yol}" class="${m.yol === k ? "aktif" : ""}"><i>${m.ikon}</i>${m.kisa}</a>`).join("");
 }
 
 /* ---------- Liste öğesi ---------- */
+const onayRozeti = (k) => !ONAYLI_TURLER.includes(k.tur) ? "" : k.onay_zamani ? `<span class="rozet onay">✅ Onaylandı</span>` : `<span class="rozet bekle">⏳ Onay bekliyor</span>`;
 function oge(k, o = {}) {
   const t = T[k.tur];
   const tarihGoster = o.tarihGoster ?? ["il", "deniz"].includes(k.tur);
@@ -136,7 +149,7 @@ function oge(k, o = {}) {
   return `<a class="oge t-${t.renk}" href="#/kayit/${k.id}">
     <div class="sira">
       <div><b>${esc(k.baslik)}</b>${tarihGoster ? `<span class="zaman">${tarihYaz(k.tarih)}</span>` : ""}</div>
-      <div class="rozetler">${yeni}<span class="rozet tur">${esc(etiket)}</span></div>
+      <div class="rozetler">${yeni}${onayRozeti(k)}<span class="rozet tur">${esc(etiket)}</span></div>
     </div>${ozet}</a>`;
 }
 const listeHtml = (l, o) => (l.length ? `<div class="liste">${l.map((k) => oge(k, o)).join("")}</div>` : `<p class="bos">Kayıt bulunmuyor.</p>`);
@@ -277,6 +290,8 @@ async function sayfaKayit(id) {
         <div class="d-sol">
           <h3>${esc(t.metin)}</h3>
           <div class="metin ${k.metin ? "" : "bosmetin"}" id="metin">${k.metin ? esc(k.metin) : "Bu kayıt için metin girilmemiş."}</div>
+          ${ONAYLI_TURLER.includes(k.tur) ? `<div class="onay-durum ${k.onay_zamani ? "tamam" : "bekle"}">${k.onay_zamani ? `✅ Müdür onayı verildi · ${tarihYaz(k.onay_zamani)}` : "⏳ Müdür onayı bekleniyor"}</div>` : ""}
+          ${ROL === "mudur" && ONAYLI_TURLER.includes(k.tur) ? `<div class="dugmeler" style="margin-bottom:12px">${k.onay_zamani ? `<button class="dugme d-ikinci" id="onayGeri">↩ Onayı geri al</button>` : `<button class="dugme d-ana onay-dugme" id="onayVer">✅ Onayla</button>`}</div>` : ""}
           <div class="dugmeler" style="margin-top:12px">
             ${k.metin ? `<button class="dugme d-ana" id="kopyalaMetin">📋 Metni Kopyala</button>` : ""}
             ${yetkili ? `<button class="dugme d-ikinci" id="duzenle">✏️ Metni Düzenle</button>` : ""}
@@ -326,6 +341,15 @@ async function sayfaKayit(id) {
       bildir("Bu cihaz paylaşımı desteklemiyor, PDF indirildi");
     } else bildir("PDF alınamadı, tekrar deneyin");
   };
+  for (const [bid, deger] of [["onayVer", true], ["onayGeri", false]]) {
+    const b = document.getElementById(bid);
+    if (b) b.onclick = async () => {
+      if (!deger && !confirm("Onay geri alınsın mı?")) return;
+      b.disabled = true;
+      try { await kayitOnayla(k.id, deger); await yenile(); sayfaKayit(id); bildir(deger ? "Onaylandı" : "Onay geri alındı"); }
+      catch (e) { durum.innerHTML = `<span class="hata">${esc(e.message)}</span>`; b.disabled = false; }
+    };
+  }
   const duz = document.getElementById("duzenle");
   if (duz) duz.onclick = () => {
     document.getElementById("metin").outerHTML = `<textarea id="metinKutu" rows="9">${esc(k.metin || "")}</textarea>`;
@@ -348,27 +372,68 @@ async function sayfaKayit(id) {
 }
 
 /* ---------- Sayfa: Yükleme ---------- */
+let YENI_GIRIS = false;
+function sayfaGiris() {
+  if (OTURUM) {
+    if (YENI_GIRIS) {       // giriş formundan yeni gelindiyse role göre doğru sayfaya git
+      YENI_GIRIS = false;
+      if (ROL === "mudur") { location.hash = "#/onay"; return; }
+      if (ROL === "yukleyen") { location.hash = genis() ? "#/yukle" : "#/"; return; }
+    }
+    const ad = ROL === "mudur" ? "Müdür" : ROL === "yukleyen" ? "Yükleme yetkilisi" : "Yetkisiz hesap";
+    el().innerHTML = `<h2>Hesap</h2><div class="kart dar"><p style="margin-top:0">Giriş yapıldı: <b>${esc(OTURUM.email || "")}</b><br><span style="color:var(--soluk)">${ad}${ROL ? "" : " – bu hesapla yükleme veya onay yapılamaz"}</span></p>
+      ${ROL === "yukleyen" && !genis() ? `<p style="color:var(--soluk);font-size:14px">Yükleme yalnızca bilgisayardan yapılır.</p>` : ""}
+      ${ROL === "mudur" ? `<a class="dugme d-ana genis" style="margin-bottom:10px" href="#/onay">✅ Onay bekleyen uyarılar</a>` : ""}
+      ${ROL === "yukleyen" && genis() ? `<a class="dugme d-ana genis" style="margin-bottom:10px" href="#/yukle">＋ Yükleme sayfası</a>` : ""}
+      <button class="dugme d-ikinci genis" id="cikis">Çıkış yap</button></div>`;
+    document.getElementById("cikis").onclick = async () => { await sb.auth.signOut(); location.hash = "#/"; };
+    return;
+  }
+  el().innerHTML = `<h2>Yetkili Girişi</h2><div class="kart dar">
+    <p style="margin-top:0;color:var(--soluk);font-size:14px">Uyarı yüklemek ya da onay vermek için giriş yapın. Görüntüleme herkese açıktır.</p>
+    <label>E-posta</label><input type="email" id="eposta" autocomplete="username">
+    <label>Parola</label><input type="password" id="sifre" autocomplete="current-password">
+    <button class="dugme d-ana genis" id="gir">Giriş</button><div class="durum" id="durum"></div></div>`;
+  const gir = async () => {
+    const d = document.getElementById("durum"); d.textContent = "Giriş yapılıyor…";
+    const { error } = await sb.auth.signInWithPassword({ email: document.getElementById("eposta").value.trim(), password: document.getElementById("sifre").value });
+    if (error) { d.innerHTML = `<span class="hata">${/invalid login/i.test(error.message) ? "E-posta veya parola hatalı." : esc(hataMetni(error))}</span>`; return; }
+    YENI_GIRIS = true; bildir("Giriş yapıldı");   // oturum olayı sayfayı yeniler
+  };
+  document.getElementById("gir").onclick = gir;
+  document.getElementById("sifre").onkeydown = (e) => { if (e.key === "Enter") gir(); };
+}
+
+/* ---------- Sayfa: Müdür onayı ---------- */
+function sayfaOnay() {
+  if (ROL !== "mudur") return sayfaGiris();
+  const bekleyen = sirala(TUM.filter(onayBekliyor));
+  const onayli = sirala(TUM.filter((k) => ONAYLI_TURLER.includes(k.tur) && k.onay_zamani)).sort((a, b) => new Date(b.onay_zamani) - new Date(a.onay_zamani)).slice(0, 10);
+  const kart = (k) => `<div class="kart onay-kart"><a class="onay-baslik" href="#/kayit/${k.id}"><b>${esc(k.baslik)}</b><span class="zaman">${tarihYaz(k.tarih)}</span></a>
+      ${k.metin ? `<p class="ozet">${esc(k.metin)}</p>` : ""}
+      <div class="dugmeler"><a class="dugme d-ikinci" href="${pdfUrl(k)}" target="_blank" rel="noopener">📄 PDF'i Aç</a>
+      ${k.onay_zamani ? `<span class="onay-durum tamam">✅ ${tarihYaz(k.onay_zamani)}</span>` : `<button class="dugme d-ana onay-dugme" data-id="${k.id}">✅ Onayla</button>`}</div></div>`;
+  el().innerHTML = `<h2>Onay bekleyen uyarılar <span class="sayi">${bekleyen.length}</span></h2>
+    ${bekleyen.length ? bekleyen.map(kart).join("") : `<p class="bos">Onay bekleyen uyarı yok.</p>`}
+    ${onayli.length ? `<h3 style="margin-top:26px">Son onaylananlar</h3>${onayli.map(kart).join("")}` : ""}<div class="durum" id="durum"></div>`;
+  el().querySelectorAll(".onay-dugme").forEach((b) => b.onclick = async () => {
+    b.disabled = true;
+    try { await kayitOnayla(b.dataset.id, true); await yenile(); menuCiz(); sayfaOnay(); bildir("Onaylandı"); }
+    catch (e) { document.getElementById("durum").innerHTML = `<span class="hata">${esc(e.message)}</span>`; b.disabled = false; }
+  });
+}
+function onayKarti() {
+  if (ROL !== "mudur" || !document.getElementById("icerik") || (location.hash && location.hash !== "#/")) return;
+  const n = TUM.filter(onayBekliyor).length;
+  el().insertAdjacentHTML("afterbegin", `<a class="kart bildirim-kart onay-ozet ${n ? "var" : ""}" id="onayKart" href="#/onay"><p style="margin:0"><b>✅ ${n ? `${n} uyarı onayınızı bekliyor` : "Onay bekleyen uyarı yok"}</b><span style="display:block;color:var(--soluk);font-size:14px;margin-top:4px">${n ? "Görüntülemek ve onaylamak için dokunun" : "Yeni uyarılar yüklenince burada görünür"}</span></p></a>`);
+}
+
 function sayfaYukle() {
   if (!genis()) {
     el().innerHTML = `<h2>Yükleme bilgisayardan yapılır</h2><div class="kart dar"><p style="margin:0">Uyarı ve rapor yükleme yalnızca bilgisayardaki web sitesinden yapılır. Telefonda kayıtları görüntüleyebilir, kopyalayabilir ve paylaşabilirsiniz.</p><a class="dugme d-ana genis" style="margin-top:14px" href="#/">Ana sayfaya dön</a></div>`;
     return;
   }
-  if (!OTURUM) {
-    el().innerHTML = `<h2>Yetkili Girişi</h2><div class="kart dar">
-      <p style="margin-top:0;color:var(--soluk);font-size:14px">Uyarı ve rapor yüklemek için giriş yapın. Görüntüleme herkese açıktır.</p>
-      <label>E-posta</label><input type="email" id="eposta" autocomplete="username">
-      <label>Parola</label><input type="password" id="sifre" autocomplete="current-password">
-      <button class="dugme d-ana genis" id="gir">Giriş</button><div class="durum" id="durum"></div></div>`;
-    const gir = async () => {
-      const d = document.getElementById("durum"); d.textContent = "Giriş yapılıyor…";
-      const { error } = await sb.auth.signInWithPassword({ email: document.getElementById("eposta").value.trim(), password: document.getElementById("sifre").value });
-      if (error) { d.innerHTML = `<span class="hata">${/invalid login/i.test(error.message) ? "E-posta veya parola hatalı." : esc(hataMetni(error))}</span>`; return; }
-      bildir("Giriş yapıldı");   // oturum olayı sayfayı yeniler
-    };
-    document.getElementById("gir").onclick = gir;
-    document.getElementById("sifre").onkeydown = (e) => { if (e.key === "Enter") gir(); };
-    return;
-  }
+  if (ROL !== "yukleyen") return sayfaGiris();
   const simdi = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16);
   el().innerHTML = `<h2>Yeni Kayıt Yükle</h2>
     <a class="klasor-kisayol" href="#/klasor"><span>📁</span><div><b>Klasörden Yükle</b><small>Bilgisayardaki bir klasörden birçok PDF'i tek seferde yükleyin</small></div><i>›</i></a>
@@ -457,7 +522,7 @@ async function klasorGez(handle, yol = "", derinlik = 0, cikti = []) {
 
 function sayfaKlasor() {
   if (!genis()) return sayfaYukle();
-  if (!OTURUM) { location.hash = "#/yukle"; return; }
+  if (ROL !== "yukleyen") { location.hash = "#/yukle"; return; }
   el().innerHTML = `<div class="yol"><a href="#/yukle">Yükle</a> › Klasörden Yükle</div>
     <h2>Klasörden Yükle</h2>
     <div class="kart">
@@ -633,7 +698,7 @@ async function yonlendir() {
   } catch (e) { el().innerHTML = `<p class="bos">Veriler alınamadı: ${esc(e.message)}</p>`; return; }
   menuCiz();
   document.body.dataset.sayfa = p.length ? "ic" : "ana";
-  if (!p.length) { sayfaBugun(); bildirimKarti(); return; }
+  if (!p.length) { sayfaBugun(); bildirimKarti(); onayKarti(); return; }
   switch (p[0]) {
     case "uyarilar": return p[1] ? aramaliListe(`${p[1]} Uyarıları`, `<a href="#/">Bugün</a> › <a href="#/uyarilar">İl Uyarıları</a>`, sirala(TUM.filter((k) => k.tur === "il" && k.il === p[1]))) : sayfaIller();
     case "deniz": return aramaliListe("Deniz Uyarıları", `<a href="#/">Bugün</a>`, sirala(TUM.filter((k) => k.tur === "deniz")));
@@ -642,24 +707,24 @@ async function yonlendir() {
     case "kayit": return sayfaKayit(p[1]);
     case "yukle": return sayfaYukle();
     case "klasor": return sayfaKlasor();
-    default: sayfaBugun(); bildirimKarti(); return;
+    case "giris": return sayfaGiris();
+    case "onay": return sayfaOnay();
+    default: sayfaBugun(); bildirimKarti(); onayKarti(); return;
   }
 }
 window.addEventListener("hashchange", yonlendir);
-window.addEventListener("resize", (() => { let w = genis(); return () => { if (genis() !== w) { w = genis(); sb.auth.onAuthStateChange((olay, oturum) => {
-  const onceki = !!OTURUM; OTURUM = oturum ? oturum.user : null;
-  if (olay === "INITIAL_SESSION") return;
-  if (!!OTURUM !== onceki) yonlendir().catch(() => {});
-});
-sb.auth.getSession().then(({ data }) => { OTURUM = data.session ? data.session.user : null; }).catch(() => {}).finally(() => yonlendir()); } }; })());
+window.addEventListener("resize", (() => { let w = genis(); return () => { if (genis() !== w) { w = genis(); yonlendir().catch(() => {}); } }; })());
 setInterval(() => {
   const ana = !location.hash || location.hash === "#/";
   const ara = document.getElementById("ara");
   if (ana && !(ara && ara.value) && !document.hidden) yonlendir().catch(() => {});
 }, 60000);
 sb.auth.onAuthStateChange((olay, oturum) => {
-  const onceki = !!OTURUM; OTURUM = oturum ? oturum.user : null;
   if (olay === "INITIAL_SESSION") return;
-  if (!!OTURUM !== onceki) yonlendir().catch(() => {});
+  setTimeout(async () => {                      // olay içinde doğrudan Supabase çağrısı yapılmaz
+    const once = (OTURUM && OTURUM.id) + "|" + ROL;
+    await oturumGuncelle(oturum ? oturum.user : null);
+    if (once !== (OTURUM && OTURUM.id) + "|" + ROL) yonlendir().catch(() => {});
+  }, 0);
 });
-sb.auth.getSession().then(({ data }) => { OTURUM = data.session ? data.session.user : null; }).catch(() => {}).finally(() => yonlendir());
+sb.auth.getSession().then(({ data }) => oturumGuncelle(data.session ? data.session.user : null)).catch(() => {}).finally(() => yonlendir());
