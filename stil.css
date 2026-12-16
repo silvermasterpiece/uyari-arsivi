@@ -487,3 +487,15 @@ html[data-tema="koyu"] .gonder-panel{background:#152a44;border-color:#2c4f7a;col
 .yapiskan .dugme{box-shadow:0 8px 24px rgba(10,40,80,.25)}
 .eski-ac{margin-top:18px;border:0;background:transparent;color:var(--soluk);font:inherit;font-weight:600;cursor:pointer;padding:6px 0}
 .satirlar.soluk{opacity:.7}
+
+/* sürüm 24: rapor kayıtlarında yalnızca PDF; yükleme onayı baloncukları */
+.sadece-pdf #mesajAc,.sadece-pdf #mesajKutu,.sadece-pdf #kopyalaMetin,.sadece-pdf #duzenle,.sadece-pdf .yazi-dugme{display:none!important}
+@media(min-width:860px){.sadece-pdf .detay-grid{grid-template-columns:1fr}.sadece-pdf .d-sag{position:static}}
+.onay-kutu .onay-icerik p{margin:0 0 12px;font-size:16px;line-height:1.45}
+.baloncuklar{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px;max-height:46vh;overflow:auto}
+.baloncuk{display:inline-flex;align-items:center;gap:4px;background:var(--acik,#e8f1fb);color:var(--lacivert,#0a3d72);border:1px solid #cfe1f3;border-radius:999px;padding:7px 13px;font-weight:600;font-size:14.5px}
+.baloncuk.uyari{background:#fff4e2;border-color:#f3cf94;color:#8a4b06}
+html[data-tema="koyu"] .baloncuk{background:#1b2d44;border-color:#2c4f7a;color:#cfe3fa}
+html[data-tema="koyu"] .baloncuk.uyari{background:#3a2c14;border-color:#6b4c1c;color:#f0c27a}
+.kucuk-not{font-size:13.5px!important;color:var(--soluk)}
+.onay-kutu:has(.baloncuklar){max-width:620px}

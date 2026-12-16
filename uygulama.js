@@ -1,6 +1,7 @@
 /* ====== Samsun 10. Bölge – Uyarı ve Rapor Arşivi ====== */
 let AYAR = window.AYAR, TUM = [], T = window.TURLER;
 // Ölçüm Verileri (rapor türü, yalnızca PDF): config.js'e dokunmadan burada tanımlı
+for (const x of ["il", "deniz", "saatlik"]) if (T[x]) T[x].metin = "Vali Mesajı";
 if (!T.olcum) T.olcum = { ad: "Ölçüm Verileri", coklu: "Ölçüm Verileri", ikon: "📈", renk: "mavi", ilGerekli: false, noGerekli: false, metin: "Not", saatli: false };
 function kurulumHatasi(metin) {
   const k = document.getElementById("icerik");
@@ -44,11 +45,11 @@ function bildir(mesaj) {
 }
 
 // Tarayıcının kendi onay penceresi adres başlığı gösterdiği için uygulama içi onay kutusu
-function onayKutusu(mesaj, evet = "Tamam", hayir = "İptal") {
+function onayKutusu(mesaj, evet = "Tamam", hayir = "İptal", html = false) {
   return new Promise((coz) => {
     const k = document.createElement("div"); k.className = "onay-kutu-arka";
     k.innerHTML = `<div class="onay-kutu" role="dialog" aria-modal="true"><h3>Uyarı Arşivi</h3><p></p><div class="onay-kutu-dugme"><button type="button" class="dugme d-ikinci" data-h></button><button type="button" class="dugme d-ana" data-e></button></div></div>`;
-    k.querySelector("p").textContent = mesaj; k.querySelector("[data-h]").textContent = hayir; k.querySelector("[data-e]").textContent = evet;
+    if (html) { const p = k.querySelector("p"); const d = document.createElement("div"); d.className = "onay-icerik"; d.innerHTML = mesaj; p.replaceWith(d); } else k.querySelector("p").textContent = mesaj; k.querySelector("[data-h]").textContent = hayir; k.querySelector("[data-e]").textContent = evet;
     const bit = (v) => { document.removeEventListener("keydown", tus); k.remove(); coz(v); };
     const tus = (e) => { if (e.key === "Escape") bit(false); };
     k.querySelector("[data-h]").onclick = () => bit(false); k.querySelector("[data-e]").onclick = () => bit(true);
@@ -175,10 +176,10 @@ async function verileriYukle(zorla) {
   // "Gönderildi" kayıtları yalnızca Bölge Müdürüne gelir (sunucu diğerlerine boş döner)
   GONDER = {};
   if (bolgeMuduruMu()) { const g = await tumunuAl("gonderimler", "kayit_id"); (g || []).forEach((x) => { GONDER[x.kayit_id] = x; }); }
-  TUM = hepsi.map((k) => ({ ...k, onaylar: ONAY[k.id] || {}, gonderim: GONDER[k.id] || null, yuklemeZamani: k.yukleme_zamani, il: k.il || "", no: k.no || "", metin: temizMetin(k.metin), baslik: baslikUret(k), gun: gunAl(k.tarih), saat: saatAl(k.tarih) }));
+  TUM = hepsi.map((k) => ({ ...k, onaylar: ONAY[k.id] || {}, gonderim: GONDER[k.id] || null, yuklemeZamani: k.yukleme_zamani, il: k.il || "", no: k.no || "", metin: MESAJLI.includes(k.tur) ? temizMetin(k.metin) : "", baslik: baslikUret(k), gun: gunAl(k.tarih), saat: saatAl(k.tarih) }));
   sonCekim = Date.now();
   document.getElementById("mkurum").textContent = AYAR.kisaAd;
-  document.getElementById("fkurum").textContent = AYAR.kurumAdi + " · sürüm 23";
+  document.getElementById("fkurum").textContent = AYAR.kurumAdi + " · sürüm 24";
   document.getElementById("fil").innerHTML = AYAR.iller.map((il) => `<a href="#/uyarilar/${encodeURIComponent(il)}">${esc(il)}</a>`).join("");
   document.title = AYAR.siteBasligi + " · " + AYAR.kisaAd;
 }
@@ -471,7 +472,7 @@ async function sayfaKayit(id) {
     : k.tur === "deniz" ? `<a href="#/deniz">Deniz Uyarıları</a>`
     : `<a href="#/raporlar">Raporlar</a> › <a href="#/raporlar/${k.tur}">${esc(t.coklu)}</a>`;
   el().innerHTML = `<div class="yol"><a href="#/">Bugün</a> › ${yol}</div>
-    <div class="kart">
+    <div class="kart ${MESAJLI.includes(k.tur) ? "" : "sadece-pdf"}">
       <div class="kbas"><div><h1>${esc(k.baslik)}</h1><span class="tarih">${tarihYaz(k.tarih)}</span></div>
         <span class="rozet tur" style="background:var(--acik);color:var(--lacivert)">${esc(t.ad)}</span></div>
       <div class="detay-grid">
@@ -714,6 +715,8 @@ function sayfaYukle() {
     document.getElementById("ilAlan").style.display = t.ilGerekli ? "" : "none";
     document.getElementById("noAlan").style.display = t.noGerekli ? "" : "none";
     document.getElementById("metinEtiket").textContent = t.metin;
+    const m = MESAJLI.includes(tur.value);   // raporlarda yalnızca PDF
+    document.getElementById("metinEtiket").style.display = m ? "" : "none"; document.getElementById("metin").style.display = m ? "" : "none";
   };
   tur.onchange = guncelle; guncelle();
   document.getElementById("cikis").onclick = async () => { await sb.auth.signOut(); };
@@ -723,7 +726,7 @@ function sayfaYukle() {
     btn.disabled = true; durum.textContent = "Yükleniyor…";
     try {
       const k = await kayitEkle({ tur: tur.value, il: document.getElementById("il").value, no: document.getElementById("no").value,
-        tarih: new Date(document.getElementById("tarih").value + ":00+03:00"), metin: document.getElementById("metin").value, dosya: document.getElementById("pdf").files[0] });
+        tarih: new Date(document.getElementById("tarih").value + ":00+03:00"), metin: MESAJLI.includes(tur.value) ? document.getElementById("metin").value : "", dosya: document.getElementById("pdf").files[0] });
       await yenile(); location.hash = "#/kayit/" + k.id; bildir("Yüklendi");
     } catch (err) {
       durum.innerHTML = `<span class="hata">${esc(err.message)}</span>`; btn.disabled = false;
@@ -859,10 +862,14 @@ function sayfaKlasor() {
       if (aralik && Date.now() - dosya.lastModified > aralik * 3600e3) { gizlenen++; continue; }
       const eski = onceki.get(d.yol + "|" + dosya.lastModified);
       if (eski) { if (eski.durum !== "tamam") eski.zatenVar = varMi(eski); yeniler.push(eski); continue; }
+      if (/valilik/.test(fold(d.ad))) continue;                      // Valilik Raporu dosyaları bu sitede yüklenmez
       const g = dosyaTahmin(d.ad, dosya.lastModified);
       let metin = "";
       const e = txt[fold(d.ad.replace(/\.pdf$/i, ""))];
       if (e) { try { metin = (await (await e.al()).text()).trim(); } catch {} }
+      if (/VAL[İI]L[İI]K RAPORU|valilik_raporu/i.test(metin)) continue;
+      if (!g.tur && /"type"\s*:\s*"omgi/i.test(metin)) g.tur = "omgi";
+      if (!g.tur && /ölçüm|olcum/i.test(metin.slice(0, 300))) g.tur = "olcum";
       const form = formAyikla(metin);
       if (form) {           // program çıktısı: Vali Mesajı değil; yalnızca numara/tarih/il bilgisini al
         metin = "";
@@ -871,6 +878,7 @@ function sayfaKlasor() {
         if (form.il && g.tur === "il") g.il = form.il;
         if (form.tarih) { g.tarih = form.tarih; g.tarihKaynak = "form"; }
       }
+      if (!MESAJLI.includes(g.tur)) metin = "";                       // raporlarda yalnızca PDF
       const r = { dosya, ad: d.ad, yol: d.yol, ...g, metin, durum: "" };
       r.zatenVar = varMi(r);
       r.sec = !r.zatenVar && !!r.tur;
@@ -915,7 +923,7 @@ function sayfaKlasor() {
       : `<p class="bos">✅ ${araMetin ? "Aramaya uyan yeni dosya yok." : "Yüklenmemiş yeni dosya yok."}</p>`}
       ${biten.length ? `<div class="toplu"><b>Bu oturumda yüklenenler (${biten.length})</b></div><div class="satirlar">${biten.map(satirHtml).join("")}</div>` : ""}
       ${eski.length ? `<button type="button" class="eski-ac" id="eskiAc">${eskiGoster ? "▾" : "▸"} Sitede zaten olan ${eski.length} dosya</button>${eskiGoster ? `<div class="satirlar soluk">${eski.map(satirHtml).join("")}</div>` : ""}` : ""}`;
-    const b = document.getElementById("hepsiniYukle"); if (b) b.onclick = () => yukle(yeni.filter((r) => r.sec && r.tur));
+    const b = document.getElementById("hepsiniYukle"); if (b) b.onclick = () => yukle(yeni.filter((r) => r.sec && r.tur), true);
     const ea = document.getElementById("eskiAc"); if (ea) ea.onclick = () => { eskiGoster = !eskiGoster; ciz(); };
   };
   const kapsayici = document.getElementById("satirlar");
@@ -935,14 +943,20 @@ function sayfaKlasor() {
     if (!a || !satir) return;
     const r = satirlar[+satir.dataset.i];
     if (a === "sec") { r.sec = e.target.checked; ciz(); return; }
-    if (a === "tur") { r.tur = e.target.value; r.zatenVar = varMi(r); r.sec = !!r.tur && !r.zatenVar; ciz(); return; }
+    if (a === "tur") { r.tur = e.target.value; if (!MESAJLI.includes(r.tur)) r.metin = ""; r.zatenVar = varMi(r); r.sec = !!r.tur && !r.zatenVar; ciz(); return; }
     r[a] = e.target.value;
     if (a !== "metin") { const once = r.zatenVar; r.zatenVar = varMi(r); if (once !== r.zatenVar && e.type === "change") ciz(); }
   }
-  async function yukle(liste) {
+  async function yukle(liste, sor) {
     if (!liste.length || mesgul) return;
-    const bosMesaj = liste.filter((r) => MESAJLI.includes(r.tur) && !String(r.metin || "").trim());
-    if (bosMesaj.length && !(await onayKutusu(`${bosMesaj.length === 1 ? "Bir dosyada" : bosMesaj.length + " dosyada"} Vali Mesajı boş. Yine de yüklensin mi?\n(Mesajı sonradan "Metni Düzelt" ile ekleyebilirsiniz; bildirim metinsiz gider.)`, "Yükle", "Vazgeç"))) return;
+    const bos = (r) => MESAJLI.includes(r.tur) && !String(r.metin || "").trim();
+    if (sor || liste.some(bos)) {
+      const n = liste.filter(bos).length;
+      const html = `<p>${liste.length === 1 ? "Bu dosya" : `Bu ${liste.length} dosya`} yüklenecek ve bildirim gönderilecek. Onaylıyor musunuz?</p>
+        <div class="baloncuklar">${liste.map((r) => `<span class="baloncuk ${bos(r) ? "uyari" : ""}">${(T[r.tur] || {}).ikon || ""} ${esc(onBaslik(r))}${bos(r) ? " · ⚠️ Vali Mesajı boş" : ""}</span>`).join("")}</div>
+        ${n ? `<p class="kucuk-not">⚠️ ${n === 1 ? "Bir uyarının" : n + " uyarının"} Vali Mesajı boş: bildirim metinsiz gider, mesajı sonradan “Metni Düzelt” ile ekleyebilirsiniz.</p>` : ""}`;
+      if (!(await onayKutusu(html, "⬆️ Evet, yükle", "Vazgeç", true))) return;
+    }
     mesgul = true;
     let basarili = 0, hata = 0;
     for (const r of liste) {
