@@ -150,7 +150,7 @@ async function verileriYukle(zorla) {
   TUM = hepsi.map((k) => ({ ...k, yuklemeZamani: k.yukleme_zamani, il: k.il || "", no: k.no || "", metin: temizMetin(k.metin), baslik: baslikUret(k), gun: gunAl(k.tarih), saat: saatAl(k.tarih) }));
   sonCekim = Date.now();
   document.getElementById("mkurum").textContent = AYAR.kisaAd;
-  document.getElementById("fkurum").textContent = AYAR.kurumAdi + " · sürüm 18";
+  document.getElementById("fkurum").textContent = AYAR.kurumAdi + " · sürüm 19";
   document.getElementById("fil").innerHTML = AYAR.iller.map((il) => `<a href="#/uyarilar/${encodeURIComponent(il)}">${esc(il)}</a>`).join("");
   document.title = AYAR.siteBasligi + " · " + AYAR.kisaAd;
 }
@@ -606,6 +606,8 @@ function trParcalar(d) {
 // "METEOROLOJİK UYARI FORMU VERİSİ ... <<<MGM_FORM_JSON>>> {...} <<<END_MGM_FORM_JSON>>>" biçimini temiz Vali Mesajı'na çevirir
 function formAyikla(ham) {
   const t = String(ham || "");
+  // Programın başka çıktıları (ör. Valilik Raporu): Vali Mesajı değil, metin olarak alınmaz
+  if (/<<<MGM_(?!FORM_)[A-Z_]*JSON>>>/.test(t) || /^\s*VAL[İI]L[İI]K RAPORU/i.test(t)) return { mesaj: "", no: "", il: "", deniz: false, tarih: "" };
   if (!/MGM_FORM_JSON|UYARI FORMU VER/i.test(t)) return null;
   let j = null;
   const m = t.match(/<<<MGM_FORM_JSON>>>\s*([\s\S]*?)\s*<<<END_MGM_FORM_JSON>>>/);
