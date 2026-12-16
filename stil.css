@@ -365,3 +365,13 @@ body.kilitli .menu-kap, body.kilitli .alt-menu, body.kilitli .yetki { display: n
 .kullanici-web{display:none}
 @media (min-width:860px){ #kullaniciMobil{display:none} .kullanici-web{display:inline-flex;margin-left:auto;margin-bottom:0;font-size:16px} .menu a.ykl + .kullanici-web{margin-left:18px} .kullanici-web b{max-width:220px} }
 #kullaniciMobil .kullanici{color:#fff;gap:6px;font-size:12px}#kullaniciMobil .kullanici b{max-width:70px}#kullaniciMobil .kullanici button{padding:5px 10px}.mbaslik{min-width:0}
+
+/* uygulama içi PDF görüntüleyici */
+.pdf-gor{position:fixed;inset:0;z-index:200;background:#3b3f45;display:flex;flex-direction:column}
+.pdf-bar{display:flex;align-items:center;gap:8px;padding:8px 10px;padding-top:max(8px,env(safe-area-inset-top));background:#0a3d72;color:#fff}
+.pdf-bar b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:15px}
+.pdf-bar button{background:rgba(255,255,255,.16);color:#fff;border:0;border-radius:10px;padding:8px 13px;font-size:17px;cursor:pointer}
+.pdf-sayfalar{flex:1;overflow:auto;padding:8px 0 24px;display:flex;flex-direction:column;align-items:center;gap:8px;-webkit-overflow-scrolling:touch}
+.pdf-sayfalar canvas{background:#fff;max-width:none;box-shadow:0 2px 10px rgba(0,0,0,.4)}
+.pdf-bekle{color:#fff;padding:30px 20px;text-align:center}
+body.pdf-modu{overflow:hidden}
