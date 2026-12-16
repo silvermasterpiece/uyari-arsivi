@@ -418,3 +418,6 @@ html[data-tema="koyu"] .d-ana:hover{background:#2a72c8}
 html[data-tema="koyu"] .menu-kap{background:rgba(23,34,50,.95);border-bottom:1px solid var(--cizgi)}
 html[data-tema="koyu"] .menu a.aktif{color:#9cc4f0}
 html[data-tema="koyu"] .mbaslik b,html[data-tema="koyu"] .mbaslik small{color:#fff}
+
+.satir-yol{font-size:12px;color:var(--soluk);margin-bottom:2px;word-break:break-all}
+.satir-yol:empty{display:none}

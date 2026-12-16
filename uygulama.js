@@ -150,7 +150,7 @@ async function verileriYukle(zorla) {
   TUM = hepsi.map((k) => ({ ...k, yuklemeZamani: k.yukleme_zamani, il: k.il || "", no: k.no || "", metin: k.metin || "", baslik: baslikUret(k), gun: gunAl(k.tarih), saat: saatAl(k.tarih) }));
   sonCekim = Date.now();
   document.getElementById("mkurum").textContent = AYAR.kisaAd;
-  document.getElementById("fkurum").textContent = AYAR.kurumAdi + " · sürüm 14";
+  document.getElementById("fkurum").textContent = AYAR.kurumAdi + " · sürüm 15";
   document.getElementById("fil").innerHTML = AYAR.iller.map((il) => `<a href="#/uyarilar/${encodeURIComponent(il)}">${esc(il)}</a>`).join("");
   document.title = AYAR.siteBasligi + " · " + AYAR.kisaAd;
 }
@@ -638,7 +638,7 @@ const idb = {
 async function klasorGez(handle, yol = "", derinlik = 0, cikti = []) {
   for await (const [ad, h] of handle.entries()) {
     if (h.kind === "file") cikti.push({ ad, yol: yol + ad, al: () => h.getFile() });
-    else if (derinlik < 2 && !ad.startsWith(".")) await klasorGez(h, yol + ad + "/", derinlik + 1, cikti);
+    else if (derinlik < 6 && !ad.startsWith(".") && !ad.startsWith("~")) await klasorGez(h, yol + ad + "/", derinlik + 1, cikti);
   }
   return cikti;
 }
@@ -650,6 +650,7 @@ function sayfaKlasor() {
     <h2>Klasörden Yükle</h2>
     <div class="kart">
       <p style="margin-top:0;color:var(--soluk);font-size:14px">Bilgisayardaki bir klasörü seçin. İçindeki PDF'ler bulunur; tür, il, numara ve tarih <b>dosya adından tahmin edilir</b>. Yüklemeden önce hepsini kontrol edip düzeltebilirsiniz. Aynı adlı <b>.txt</b> dosyası varsa içeriği Vali Mesajı olarak alınır.</p>
+      <div class="cipler" id="aralik" style="margin-bottom:12px"></div>
       <div class="dugmeler">
         <button class="dugme d-ana" id="klasorSec">📁 Klasör Seç</button>
         <button class="dugme d-ikinci" id="sonKlasor" style="display:none"></button>
@@ -661,14 +662,23 @@ function sayfaKlasor() {
   const durum = document.getElementById("durum");
   let satirlar = [];
 
+  // Yalnızca yakın zamanda değişen dosyalar listelenir (klasörde çok eski dosya olsa da liste kısa kalır)
+  const ARALIKLAR = [[24, "Son 24 saat"], [72, "Son 3 gün"], [168, "Son 7 gün"], [0, "Tümü"]];
+  let aralik = +tercih("klasorAralik", "24"), tumDosyalar = [];
+  const aralikCiz = () => { document.getElementById("aralik").innerHTML = ARALIKLAR.map(([h, ad]) => `<button type="button" class="cip ${h === aralik ? "aktif" : ""}" data-h="${h}">${ad}</button>`).join(""); };
+  aralikCiz();
+  document.getElementById("aralik").onclick = (e) => { const b = e.target.closest("[data-h]"); if (!b) return; aralik = +b.dataset.h; tercihYaz("klasorAralik", String(aralik)); aralikCiz(); if (tumDosyalar.length) hazirla(tumDosyalar); };
   const hazirla = async (dosyalar) => {
+    tumDosyalar = dosyalar;
     durum.textContent = "Dosyalar okunuyor…";
     const pdfler = dosyalar.filter((d) => /\.pdf$/i.test(d.ad));
     const txt = {};
     for (const d of dosyalar.filter((x) => /\.txt$/i.test(x.ad))) txt[fold(d.ad.replace(/\.txt$/i, ""))] = d;
     satirlar = [];
+    let gizlenen = 0;
     for (const d of pdfler) {
       const dosya = await d.al();
+      if (aralik && Date.now() - dosya.lastModified > aralik * 3600e3) { gizlenen++; continue; }
       const g = dosyaTahmin(d.ad, dosya.lastModified);
       let metin = "";
       const e = txt[fold(d.ad.replace(/\.pdf$/i, ""))];
@@ -679,7 +689,7 @@ function sayfaKlasor() {
       satirlar.push(r);
     }
     satirlar.sort((a, b) => b.tarih.localeCompare(a.tarih));
-    durum.textContent = pdfler.length ? "" : "Bu klasörde PDF bulunamadı.";
+    durum.textContent = !pdfler.length ? "Bu klasörde PDF bulunamadı." : !satirlar.length ? `Seçili aralıkta yeni PDF yok (${gizlenen} eski dosya gizlendi). Üstten daha geniş bir aralık seçebilirsiniz.` : gizlenen ? `${gizlenen} eski dosya gizlendi.` : "";
     ciz();
   };
 
@@ -687,6 +697,7 @@ function sayfaKlasor() {
   const satirHtml = (r, i) => {
     const t = T[r.tur] || {};
     return `<div class="satir ${r.durum === "tamam" ? "tamam" : r.durum.startsWith("Hata") ? "hatali" : ""}" data-i="${i}">
+      <div class="satir-yol">${esc(r.yol && r.yol !== r.ad ? r.yol.slice(0, -r.ad.length) : "")}</div>
       <div class="satir-ust"><label class="sec"><input type="checkbox" data-a="sec" ${r.sec ? "checked" : ""} ${r.durum === "tamam" ? "disabled" : ""}><span class="dosyaad">${esc(r.ad)}</span></label>
         <span class="satir-durum">${r.durum === "tamam" ? "✅ Yüklendi" : r.durum ? esc(r.durum) : r.zatenVar ? "Zaten yüklü" : !r.tur ? "Tür seçin" : ""}</span></div>
       <div class="satir-alanlar">
@@ -749,9 +760,9 @@ function sayfaKlasor() {
   idb.al().then((h) => {
     if (!h || !h.requestPermission) return;
     const b = document.getElementById("sonKlasor");
-    b.style.display = ""; b.textContent = `🔄 "${h.name}" klasörünü yeniden tara`;
+    b.style.display = ""; b.textContent = `⚡ Yeni uyarıları bul ("${h.name}")`;
     b.onclick = async () => {
-      try { if ((await h.requestPermission({ mode: "read" })) === "granted") hazirla(await klasorGez(h)); } catch { durum.innerHTML = `<span class="hata">Klasöre erişilemedi. Yeniden seçin.</span>`; }
+      try { if ((await h.requestPermission({ mode: "read" })) === "granted") { durum.textContent = "Klasör taranıyor…"; hazirla(await klasorGez(h)); } } catch { durum.innerHTML = `<span class="hata">Klasöre erişilemedi. Yeniden seçin.</span>`; }
     };
   });
 }
