@@ -348,3 +348,6 @@ textarea{line-height:1.5;resize:vertical}
 .yetki{margin-top:10px;font-size:13px}
 .yetki a{color:inherit;opacity:.75;text-decoration:underline}
 @media (min-width:860px){.onay-durum{font-size:17px}.yetki{font-size:16px}}
+
+/* giriş zorunlu: giriş yapılmadıkça menüler gizli */
+body.kilitli .menu-kap, body.kilitli .alt-menu, body.kilitli .yetki { display: none !important; }

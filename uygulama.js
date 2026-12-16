@@ -53,7 +53,12 @@ function baslikUret(k) {
     default: return `${T[k.tur].ad} · ${gunYazi(k.tarih)}`;
   }
 }
-const pdfUrl = (k) => sb.storage.from("pdf").getPublicUrl(k.pdf_yol).data.publicUrl;
+// PDF'ler kapalı depoda: yalnızca giriş yapmış kullanıcıya, 1 saat geçerli imzalı adres üretilir
+async function pdfImza(k) {
+  const { data, error } = await sb.storage.from("pdf").createSignedUrl(k.pdf_yol, 3600);
+  if (error || !data) throw new Error("PDF adresi alınamadı");
+  return data.signedUrl;
+}
 const dosyaAdi = (k) => k.baslik.replace(/[^\p{L}\p{N} ._-]/gu, "").trim() + ".pdf";
 function hataMetni(e) {
   const m = (e && e.message) || String(e);
@@ -300,8 +305,8 @@ async function sayfaKayit(id) {
         <div class="d-sag">
           <h3>PDF Dosyası</h3>
           <div class="dugmeler">
-            <a class="dugme d-ana" id="pdfAc" href="${pdfUrl(k)}" target="_blank" rel="noopener">📄 PDF'i Aç</a>
-            <a class="dugme d-ikinci" id="pdfIndir" href="${pdfUrl(k)}" download="${esc(dosyaAdi(k))}">⬇️ İndir</a>
+            <a class="dugme d-ana" id="pdfAc" href="#/kayit/${k.id}" target="_blank" rel="noopener">📄 PDF'i Aç</a>
+            <a class="dugme d-ikinci" id="pdfIndir" href="#/kayit/${k.id}" download="${esc(dosyaAdi(k))}">⬇️ İndir</a>
             <button class="dugme d-ikinci" id="paylas">📤 PDF'i Paylaş</button>
           </div>
           <iframe class="onizleme" id="onizleme" title="PDF önizleme"></iframe>
@@ -320,13 +325,13 @@ async function sayfaKayit(id) {
   };
   // PDF'i önceden indir (blob): paylaşırken parmak hareketi süresi dolmasın, indirme/önizleme bu adresten çalışsın
   let dosya = null;
-  const hazir = fetch(pdfUrl(k)).then((r) => { if (!r.ok) throw new Error("PDF indirilemedi"); return r.blob(); }).then((b) => {
+  const hazir = pdfImza(k).then((u) => fetch(u)).then((r) => { if (!r.ok) throw new Error("PDF indirilemedi"); return r.blob(); }).then((b) => {
     const pdf = new Blob([b], { type: "application/pdf" });
     dosya = new File([pdf], dosyaAdi(k), { type: "application/pdf" });
     const u = URL.createObjectURL(pdf);
     const on = document.getElementById("onizleme"), ac = document.getElementById("pdfAc"), ind = document.getElementById("pdfIndir");
     if (on) on.src = u; if (ac) ac.href = u; if (ind) ind.href = u;
-  }).catch(() => { const on = document.getElementById("onizleme"); if (on) on.src = pdfUrl(k); });
+  }).catch(() => { pdfImza(k).then((u) => { const on = document.getElementById("onizleme"); if (on) on.src = u; }).catch(() => {}); });
   document.getElementById("paylas").onclick = async () => {
     await hazir;
     if (dosya && navigator.canShare && navigator.canShare({ files: [dosya] })) {
@@ -378,19 +383,21 @@ function sayfaGiris() {
     if (YENI_GIRIS) {       // giriş formundan yeni gelindiyse role göre doğru sayfaya git
       YENI_GIRIS = false;
       if (ROL === "mudur") { location.hash = "#/onay"; return; }
-      if (ROL === "yukleyen") { location.hash = genis() ? "#/yukle" : "#/"; return; }
+      if (ROL === "yukleyen" && genis()) { location.hash = "#/yukle"; return; }
+      if (location.hash !== "#/") { location.hash = "#/"; return; }
+      yonlendir().catch(() => {}); return;
     }
-    const ad = ROL === "mudur" ? "Müdür" : ROL === "yukleyen" ? "Yükleme yetkilisi" : "Yetkisiz hesap";
-    el().innerHTML = `<h2>Hesap</h2><div class="kart dar"><p style="margin-top:0">Giriş yapıldı: <b>${esc(OTURUM.email || "")}</b><br><span style="color:var(--soluk)">${ad}${ROL ? "" : " – bu hesapla yükleme veya onay yapılamaz"}</span></p>
+    const ad = ROL === "mudur" ? "Müdür" : ROL === "yukleyen" ? "Yükleme yetkilisi" : "Görüntüleme hesabı";
+    el().innerHTML = `<h2>Hesap</h2><div class="kart dar"><p style="margin-top:0">Giriş yapıldı: <b>${esc(OTURUM.email || "")}</b><br><span style="color:var(--soluk)">${ad}</span></p>
       ${ROL === "yukleyen" && !genis() ? `<p style="color:var(--soluk);font-size:14px">Yükleme yalnızca bilgisayardan yapılır.</p>` : ""}
       ${ROL === "mudur" ? `<a class="dugme d-ana genis" style="margin-bottom:10px" href="#/onay">✅ Onay bekleyen uyarılar</a>` : ""}
       ${ROL === "yukleyen" && genis() ? `<a class="dugme d-ana genis" style="margin-bottom:10px" href="#/yukle">＋ Yükleme sayfası</a>` : ""}
       <button class="dugme d-ikinci genis" id="cikis">Çıkış yap</button></div>`;
-    document.getElementById("cikis").onclick = async () => { await sb.auth.signOut(); location.hash = "#/"; };
+    document.getElementById("cikis").onclick = async () => { await sb.auth.signOut(); };
     return;
   }
-  el().innerHTML = `<h2>Yetkili Girişi</h2><div class="kart dar">
-    <p style="margin-top:0;color:var(--soluk);font-size:14px">Uyarı yüklemek ya da onay vermek için giriş yapın. Görüntüleme herkese açıktır.</p>
+  el().innerHTML = `<h2>Giriş</h2><div class="kart dar">
+    <p style="margin-top:0;color:var(--soluk);font-size:14px">Bu arşiv yalnızca kurum personeline açıktır. E-posta ve parolanızla giriş yapın.</p>
     <label>E-posta</label><input type="email" id="eposta" autocomplete="username">
     <label>Parola</label><input type="password" id="sifre" autocomplete="current-password">
     <button class="dugme d-ana genis" id="gir">Giriş</button><div class="durum" id="durum"></div></div>`;
@@ -411,11 +418,15 @@ function sayfaOnay() {
   const onayli = sirala(TUM.filter((k) => ONAYLI_TURLER.includes(k.tur) && k.onay_zamani)).sort((a, b) => new Date(b.onay_zamani) - new Date(a.onay_zamani)).slice(0, 10);
   const kart = (k) => `<div class="kart onay-kart"><a class="onay-baslik" href="#/kayit/${k.id}"><b>${esc(k.baslik)}</b><span class="zaman">${tarihYaz(k.tarih)}</span></a>
       ${k.metin ? `<p class="ozet">${esc(k.metin)}</p>` : ""}
-      <div class="dugmeler"><a class="dugme d-ikinci" href="${pdfUrl(k)}" target="_blank" rel="noopener">📄 PDF'i Aç</a>
+      <div class="dugmeler"><button class="dugme d-ikinci pdf-ac" data-id="${k.id}">📄 PDF'i Aç</button>
       ${k.onay_zamani ? `<span class="onay-durum tamam">✅ ${tarihYaz(k.onay_zamani)}</span>` : `<button class="dugme d-ana onay-dugme" data-id="${k.id}">✅ Onayla</button>`}</div></div>`;
   el().innerHTML = `<h2>Onay bekleyen uyarılar <span class="sayi">${bekleyen.length}</span></h2>
     ${bekleyen.length ? bekleyen.map(kart).join("") : `<p class="bos">Onay bekleyen uyarı yok.</p>`}
     ${onayli.length ? `<h3 style="margin-top:26px">Son onaylananlar</h3>${onayli.map(kart).join("")}` : ""}<div class="durum" id="durum"></div>`;
+  el().querySelectorAll(".pdf-ac").forEach((b) => b.onclick = async () => {
+    const w = window.open("", "_blank"); const k = TUM.find((x) => x.id === b.dataset.id);
+    try { const u = await pdfImza(k); if (w) w.location = u; else location.href = u; } catch (e) { if (w) w.close(); bildir("PDF açılamadı"); }
+  });
   el().querySelectorAll(".onay-dugme").forEach((b) => b.onclick = async () => {
     b.disabled = true;
     try { await kayitOnayla(b.dataset.id, true); await yenile(); menuCiz(); sayfaOnay(); bildir("Onaylandı"); }
@@ -693,6 +704,9 @@ async function bildirimKarti() {
 async function yonlendir() {
   const p = decodeURIComponent(location.hash.slice(1) || "/").split("/").filter(Boolean);
   window.scrollTo(0, 0);
+  if (p[0] !== "giris") YENI_GIRIS = false;
+  document.body.classList.toggle("kilitli", !OTURUM);
+  if (!OTURUM) { TUM = []; sonCekim = 0; document.getElementById("menu").innerHTML = ""; document.getElementById("altMenu").innerHTML = ""; return sayfaGiris(); }
   try {
     await verileriYukle();
   } catch (e) { el().innerHTML = `<p class="bos">Veriler alınamadı: ${esc(e.message)}</p>`; return; }
