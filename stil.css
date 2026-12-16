@@ -351,3 +351,8 @@ textarea{line-height:1.5;resize:vertical}
 
 /* giriş zorunlu: giriş yapılmadıkça menüler gizli */
 body.kilitli .menu-kap, body.kilitli .alt-menu, body.kilitli .yetki { display: none !important; }
+
+.mesaj-chip{display:inline-block;margin-top:8px;padding:7px 13px;border-radius:999px;background:var(--acik);color:var(--lacivert);font-size:14px;font-weight:600}
+#mesajKutu[hidden],#mesajBtn[hidden]{display:none}
+#mesajAc{margin-bottom:12px}
+#mesajAc[hidden]{display:none!important}
