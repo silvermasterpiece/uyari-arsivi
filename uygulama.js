@@ -12,20 +12,15 @@ if (!window.SUPABASE_URL || !/^https:\/\/[a-z0-9]+\.supabase\.co\/?$/i.test(wind
 if (!window.SUPABASE_ANON_KEY || /BURAYA/.test(window.SUPABASE_ANON_KEY)) kurulumHatasi("config.js içindeki SUPABASE_ANON_KEY değiştirilmemiş. Supabase > Project Settings > API Keys sayfasındaki Publishable key'i yapıştırın.");
 const sb = window.supabase.createClient(window.SUPABASE_URL, window.SUPABASE_ANON_KEY, { auth: { persistSession: true, autoRefreshToken: true } });
 /* ---------- Görünüm tercihleri (tema, yazı boyutu) ---------- */
-const TEMALAR = ["otomatik", "koyu", "acik"], TEMA_AD = { otomatik: "Otomatik", koyu: "Koyu", acik: "Açık" };
+const TEMALAR = ["acik", "koyu"];
 const tercih = (ad, varsayilan) => { try { return localStorage.getItem(ad) || varsayilan; } catch { return varsayilan; } };
 const tercihYaz = (ad, v) => { try { localStorage.setItem(ad, v); } catch {} };
 function temaUygula() {
-  const t = tercih("tema", "otomatik");
-  const koyu = t === "koyu" || (t === "otomatik" && window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches);
+  const koyu = tercih("tema", "acik") === "koyu";
   document.documentElement.dataset.tema = koyu ? "koyu" : "acik";
   const mc = document.querySelector('meta[name="theme-color"]'); if (mc) mc.content = koyu ? "#0b1c30" : "#0a3d72";
-  const el_ = document.getElementById("tema"); if (el_) el_.innerHTML = `<button type="button" data-tema-degis>🌓 Tema: ${TEMA_AD[t]}</button>`;
+  const el_ = document.getElementById("tema"); if (el_) el_.innerHTML = "";
 }
-if (window.matchMedia) matchMedia("(prefers-color-scheme: dark)").addEventListener("change", temaUygula);
-document.addEventListener("click", (ev) => {
-  if (ev.target.closest && ev.target.closest("[data-tema-degis]")) { const t = tercih("tema", "otomatik"); tercihYaz("tema", TEMALAR[(TEMALAR.indexOf(t) + 1) % 3]); temaUygula(); }
-});
 const YAZI_KADEME = 4;
 const yaziUygula = () => { document.body.dataset.yazi = String(Math.min(YAZI_KADEME - 1, Math.max(0, +tercih("yazi", "0") || 0))); };
 temaUygula(); yaziUygula();
@@ -46,6 +41,20 @@ function bildir(mesaj) {
   const b = document.getElementById("bildirim");
   b.textContent = mesaj; b.classList.add("gorun");
   clearTimeout(bildir.z); bildir.z = setTimeout(() => b.classList.remove("gorun"), 2400);
+}
+
+// Tarayıcının kendi onay penceresi adres başlığı gösterdiği için uygulama içi onay kutusu
+function onayKutusu(mesaj, evet = "Tamam", hayir = "İptal") {
+  return new Promise((coz) => {
+    const k = document.createElement("div"); k.className = "onay-kutu-arka";
+    k.innerHTML = `<div class="onay-kutu" role="dialog" aria-modal="true"><h3>Uyarı Arşivi</h3><p></p><div class="onay-kutu-dugme"><button type="button" class="dugme d-ikinci" data-h></button><button type="button" class="dugme d-ana" data-e></button></div></div>`;
+    k.querySelector("p").textContent = mesaj; k.querySelector("[data-h]").textContent = hayir; k.querySelector("[data-e]").textContent = evet;
+    const bit = (v) => { document.removeEventListener("keydown", tus); k.remove(); coz(v); };
+    const tus = (e) => { if (e.key === "Escape") bit(false); };
+    k.querySelector("[data-h]").onclick = () => bit(false); k.querySelector("[data-e]").onclick = () => bit(true);
+    k.addEventListener("click", (e) => { if (e.target === k) bit(false); });
+    document.addEventListener("keydown", tus); document.body.appendChild(k); k.querySelector("[data-e]").focus();
+  });
 }
 
 async function kopyala(metin) {
@@ -139,7 +148,16 @@ function hataMetni(e) {
   if (/Failed to fetch|NetworkError|Load failed/i.test(m)) return "Sunucuya ulaşılamadı. İnternet bağlantısını kontrol edin.";
   return m || "İşlem tamamlanamadı.";
 }
-let sonCekim = 0;
+let sonCekim = 0, ONAY = {}, GONDER = {};
+async function tumunuAl(tablo, sira) {
+  const l = [];
+  for (let bas = 0; ; bas += 1000) {
+    const { data, error } = await sb.from(tablo).select("*").order(sira).range(bas, bas + 999);
+    if (error) return null;
+    l.push(...data); if (data.length < 1000) break;
+  }
+  return l;
+}
 async function verileriYukle(zorla) {
   if (!zorla && TUM.length && Date.now() - sonCekim < 5000) return;   // gereksiz sorguları önle
   const hepsi = [];
@@ -149,20 +167,42 @@ async function verileriYukle(zorla) {
     hepsi.push(...data);
     if (data.length < 1000) break;
   }
-  TUM = hepsi.map((k) => ({ ...k, yuklemeZamani: k.yukleme_zamani, il: k.il || "", no: k.no || "", metin: temizMetin(k.metin), baslik: baslikUret(k), gun: gunAl(k.tarih), saat: saatAl(k.tarih) }));
+  // Yönetici onayları (her yöneticinin kendi satırı). Tablo yoksa eski tek onaydan üret.
+  ONAY = {};
+  const on = await tumunuAl("onaylar", "kayit_id");
+  if (on) on.forEach((o) => { (ONAY[o.kayit_id] ||= {})[String(o.eposta).toLowerCase()] = o.zaman; });
+  else hepsi.forEach((k) => { if (k.onaylayan && k.onay_zamani) ONAY[k.id] = { [k.onaylayan.toLowerCase()]: k.onay_zamani }; });
+  // "Gönderildi" kayıtları yalnızca Bölge Müdürüne gelir (sunucu diğerlerine boş döner)
+  GONDER = {};
+  if (bolgeMuduruMu()) { const g = await tumunuAl("gonderimler", "kayit_id"); (g || []).forEach((x) => { GONDER[x.kayit_id] = x; }); }
+  TUM = hepsi.map((k) => ({ ...k, onaylar: ONAY[k.id] || {}, gonderim: GONDER[k.id] || null, yuklemeZamani: k.yukleme_zamani, il: k.il || "", no: k.no || "", metin: temizMetin(k.metin), baslik: baslikUret(k), gun: gunAl(k.tarih), saat: saatAl(k.tarih) }));
   sonCekim = Date.now();
   document.getElementById("mkurum").textContent = AYAR.kisaAd;
-  document.getElementById("fkurum").textContent = AYAR.kurumAdi + " · sürüm 21";
+  document.getElementById("fkurum").textContent = AYAR.kurumAdi + " · sürüm 23";
   document.getElementById("fil").innerHTML = AYAR.iller.map((il) => `<a href="#/uyarilar/${encodeURIComponent(il)}">${esc(il)}</a>`).join("");
   document.title = AYAR.siteBasligi + " · " + AYAR.kisaAd;
 }
 const yenile = () => verileriYukle(true);
 const ONAYLI_TURLER = ["il", "deniz"];                       // müdür onayı yalnızca uyarılar için
-const onayBekliyor = (k) => ONAYLI_TURLER.includes(k.tur) && !k.onay_zamani;
+const benimEposta = () => ((OTURUM && OTURUM.email) || "").toLowerCase();
+const yonListe = () => Object.values(YON).sort((a, b) => (a.sira ?? 0) - (b.sira ?? 0));
+const bolgeMuduruMu = () => !!(YON[benimEposta()] && YON[benimEposta()].bolge_muduru);
+const onaySayisi = (k) => yonListe().filter((y) => k.onaylar && k.onaylar[y.eposta.toLowerCase()]).length;
+const tamOnay = (k) => yonListe().length > 0 && onaySayisi(k) === yonListe().length;
+const benOnayladim = (k) => !!(k.onaylar && k.onaylar[benimEposta()]);
+// Yönetici için: kendi onayı eksik olanlar; diğerleri için: üç onayı tamamlanmamış olanlar
+const onayBekliyor = (k) => ONAYLI_TURLER.includes(k.tur) && (ROL === "mudur" ? !benOnayladim(k) : !tamOnay(k));
+const kisaZaman = (iso) => new Date(iso).toLocaleString("tr-TR", { timeZone: "Europe/Istanbul", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+const onayHucreleri = (k, dugmeli) => `<div class="onay-hucreler">${yonListe().map((y) => {
+  const e = y.eposta.toLowerCase(), z = k.onaylar && k.onaylar[e], ben = e === benimEposta() && ROL === "mudur";
+  return `<div class="onay-hucre ${z ? "tamam" : "bekle"} ${ben ? "ben" : ""}"><b>${esc(y.ad)}</b><small>${esc(y.unvan)}</small>
+    <span class="oh-durum">${z ? `✅ ${kisaZaman(z)}` : "⏳ Bekliyor"}</span>
+    ${ben && dugmeli ? (z ? `<button type="button" class="dugme d-ikinci kucuk geri-dugme" data-id="${k.id}">↩ Geri al</button>` : `<button type="button" class="dugme d-ana kucuk onay-dugme" data-id="${k.id}">✅ Onayla</button>`) : ""}</div>`;
+}).join("")}</div>`;
 async function rolAl() { const { data, error } = await sb.rpc("rol"); return error ? null : data; }
 let YON = {};                            // yönetici e-postası -> { ad, unvan }
 async function yoneticileriAl() {
-  try { const { data } = await sb.from("yoneticiler").select("eposta,ad,unvan"); YON = {}; (data || []).forEach((y) => { YON[String(y.eposta).toLowerCase()] = y; }); } catch { YON = {}; }
+  try { const { data } = await sb.from("yoneticiler").select("*"); YON = {}; (data || []).forEach((y) => { YON[String(y.eposta).toLowerCase()] = y; }); } catch { YON = {}; }
 }
 const yonAd = (e) => { const y = YON[String(e || "").toLowerCase()]; return y ? `${y.ad} (${y.unvan})` : String(e || "").split("@")[0]; };
 async function oturumGuncelle(user) {
@@ -212,17 +252,57 @@ const MENU = [
   { yol: "#/uyarilar",  ad: "İl Uyarıları",  ikon: "⚠️", kisa: "Uyarı" },
   { yol: "#/deniz",     ad: "Deniz Uyarıları", ikon: "🌊", kisa: "Deniz" },
   { yol: "#/raporlar",  ad: "Raporlar",      ikon: "📊", kisa: "Rapor" },
-  { yol: "#/gun",       ad: "Günlük Arşiv",  ikon: "🗓️", kisa: "Arşiv" },
+  { yol: "#/gun",       ad: "Arşiv",         ikon: "🗓️", kisa: "Arşiv" },
 ];
 const kullaniciAdi = () => { const e = ((OTURUM && OTURUM.email) || "").toLowerCase(); return YON[e] ? YON[e].ad : e.split("@")[0]; };
-const kullaniciHtml = (sinif) => OTURUM ? `<span class="kullanici ${sinif}"><b>${esc(kullaniciAdi())}</b>${ROL === "mudur" ? `<a href="#/sifre" class="sifre-link" title="Şifremi değiştir">🔑</a>` : ""}<button type="button" data-cikis>Çıkış</button></span>` : "";
-document.addEventListener("click", async (ev) => { if (ev.target.closest && ev.target.closest("[data-cikis]")) { await sb.auth.signOut(); } });
+const kullaniciHtml = (sinif) => OTURUM ? `<span class="kullanici ${sinif}"><b>${esc(kullaniciAdi())}</b><button type="button" class="tercih-dugme" data-tercih title="Tercihler" aria-label="Tercihler">⚙️</button><button type="button" data-cikis>Çıkış</button></span>` : "";
+document.addEventListener("click", async (ev) => {
+  if (!ev.target.closest) return;
+  if (ev.target.closest("[data-cikis]")) { await sb.auth.signOut(); return; }
+  if (ev.target.closest("[data-tercih]")) tercihlerAc();
+});
+// Tercihler: tema, yazı boyutu, (yöneticiler için) şifre
+function tercihlerAc() {
+  document.querySelector(".onay-kutu-arka")?.remove();
+  const k = document.createElement("div"); k.className = "onay-kutu-arka";
+  const ciz = () => {
+    const tema = tercih("tema", "acik"), yazi = +tercih("yazi", "0") || 0;
+    k.innerHTML = `<div class="onay-kutu tercih-kutu" role="dialog" aria-modal="true" aria-label="Tercihler"><h3>⚙️ Tercihler</h3>
+      <div class="tercih-satir"><span>Tema</span><div class="secim">
+        <button type="button" data-tema-sec="acik" class="${tema === "acik" ? "aktif" : ""}">☀️ Açık</button>
+        <button type="button" data-tema-sec="koyu" class="${tema === "koyu" ? "aktif" : ""}">🌙 Koyu</button></div></div>
+      <div class="tercih-satir"><span>Yazı boyutu</span><div class="secim">
+        <button type="button" data-yazi-adim="-1" ${yazi <= 0 ? "disabled" : ""} aria-label="Küçült">A−</button>
+        <b>${yazi + 1} / ${YAZI_KADEME}</b>
+        <button type="button" data-yazi-adim="1" ${yazi >= YAZI_KADEME - 1 ? "disabled" : ""} aria-label="Büyüt">A+</button></div></div>
+      ${ROL === "mudur" ? `<a class="dugme d-ikinci genis" href="#/sifre" data-kapat>🔑 Şifremi değiştir</a>` : ""}
+      <div class="onay-kutu-dugme"><button type="button" class="dugme d-ana" data-kapat>Kapat</button></div></div>`;
+  };
+  const kapat = () => { document.removeEventListener("keydown", tus); k.remove(); };
+  const tus = (e) => { if (e.key === "Escape") kapat(); };
+  k.addEventListener("click", (e) => {
+    if (e.target === k || e.target.closest("[data-kapat]")) return kapat();
+    const t = e.target.closest("[data-tema-sec]"); if (t) { tercihYaz("tema", t.dataset.temaSec); temaUygula(); ciz(); return; }
+    const y = e.target.closest("[data-yazi-adim]"); if (y) { tercihYaz("yazi", String(Math.min(YAZI_KADEME - 1, Math.max(0, (+tercih("yazi", "0") || 0) + +y.dataset.yaziAdim)))); yaziUygula(); ciz(); }
+  });
+  document.addEventListener("keydown", tus); ciz(); document.body.appendChild(k);
+}
+// Şifre kutularına göster/gizle düğmesi
+function gozEkle() {
+  document.querySelectorAll("input[type=password]:not([data-goz])").forEach((i) => {
+    i.dataset.goz = "1";
+    const s = document.createElement("span"); s.className = "sifre-sar"; i.parentNode.insertBefore(s, i); s.appendChild(i);
+    const b = document.createElement("button"); b.type = "button"; b.className = "goz"; b.textContent = "👁"; b.setAttribute("aria-label", "Şifreyi göster");
+    b.onclick = () => { const g = i.type === "password"; i.type = g ? "text" : "password"; b.textContent = g ? "🙈" : "👁"; b.setAttribute("aria-label", g ? "Şifreyi gizle" : "Şifreyi göster"); i.focus(); };
+    s.appendChild(b);
+  });
+}
 function menuCiz() {
   const k = "#/" + (location.hash.slice(2).split("/")[0] || "");
   document.getElementById("menu").innerHTML =
     MENU.map((m) => `<a href="${m.yol}" class="${m.yol === k ? "aktif" : ""}">${m.ad}</a>`).join("") +
     (ROL === "mudur" || ROL === "yukleyen" ? `<a href="#/onay" class="${k === "#/onay" ? "aktif" : ""}">✅ Onay${TUM.filter(onayBekliyor).length ? ` (${TUM.filter(onayBekliyor).length})` : ""}</a>` : "") +
-    (ROL === "yukleyen" ? `<a href="#/yukle" class="ykl ${k === "#/yukle" || k === "#/klasor" ? "aktif" : ""}">＋ Yükle</a>` : "") +
+    (ROL === "yukleyen" ? `<a href="#/klasor" class="ykl ${k === "#/yukle" || k === "#/klasor" ? "aktif" : ""}">＋ Yükle</a>` : "") +
     kullaniciHtml("kullanici-web");
   temaUygula();
   const km = document.getElementById("kullaniciMobil"); if (km) km.innerHTML = kullaniciHtml("");
@@ -233,8 +313,8 @@ function menuCiz() {
 }
 
 /* ---------- Liste öğesi ---------- */
-const onayRozeti = (k) => !ONAYLI_TURLER.includes(k.tur) ? "" : k.onay_zamani ? `<span class="rozet onay">✅ Onaylandı</span>` : `<span class="rozet bekle">⏳ Onay bekliyor</span>`;
-const gonderRozeti = (k) => ["il", "deniz", "saatlik"].includes(k.tur) && k.gonderildi_zamani ? `<span class="rozet gonder">📨 Gönderildi</span>` : "";
+const onayRozeti = (k) => !ONAYLI_TURLER.includes(k.tur) ? "" : tamOnay(k) ? `<span class="rozet onay">✅ Onaylandı</span>` : `<span class="rozet bekle">⏳ Onay bekliyor${onaySayisi(k) ? ` · ${onaySayisi(k)}/${yonListe().length}` : ""}</span>`;
+const gonderRozeti = (k) => bolgeMuduruMu() && MESAJLI.includes(k.tur) && k.gonderim ? `<span class="rozet gonder">📨 Gönderildi</span>` : "";
 function oge(k, o = {}) {
   const t = T[k.tur];
   const tarihGoster = o.tarihGoster ?? ["il", "deniz"].includes(k.tur);
@@ -365,7 +445,7 @@ function sayfaGun(gun) {
   const grup = [["il", "İl Uyarıları"], ["deniz", "Deniz Uyarıları"], ["omgi", "OMGİ Kontrol"], ["sabah", "Sabah Raporu"], ["aksam", "Akşam Raporu"], ["saatlik", "Saatlik Raporlar"], ["olcum", "Ölçüm Verileri"]];
   const sayi = {}; TUM.forEach((k) => (sayi[k.gun] = (sayi[k.gun] || 0) + 1));
   const gunler = Object.keys(sayi).sort().reverse().slice(0, 14);
-  el().innerHTML = `<h2>Günlük Arşiv</h2>
+  el().innerHTML = `<h2>Arşiv</h2>
     <div class="gun-duzen">
       <aside class="gun-yan">
         <label for="gunSec">Tarih seçin</label><input type="date" id="gunSec" value="${g}" max="${AYAR.bugun}">
@@ -399,10 +479,8 @@ async function sayfaKayit(id) {
           <button class="dugme d-ana genis" id="mesajAc" ${genis() ? "hidden" : ""}>💬 ${t.metin === "Vali Mesajı" ? "Vali Mesajını Aç" : "Notu Aç"}</button>
           <div id="mesajKutu" ${genis() ? "" : "hidden"}>
           <div class="metin ${k.metin ? "" : "bosmetin"}" id="metin">${k.metin ? esc(k.metin) : "Bu kayıt için metin girilmemiş."}</div></div>
-          ${ONAYLI_TURLER.includes(k.tur) ? `<div class="onay-durum ${k.onay_zamani ? "tamam" : "bekle"}">${k.onay_zamani ? `✅ Müdür onayı verildi · ${tarihYaz(k.onay_zamani)}${k.onaylayan ? ` · ${esc(yonAd(k.onaylayan))}` : ""}` : "⏳ Müdür onayı bekleniyor"}</div>` : ""}
-          ${["il", "deniz", "saatlik"].includes(k.tur) ? `<div class="onay-durum gonder-durum ${k.gonderildi_zamani ? "tamam" : "bekle"}">${k.gonderildi_zamani ? `📨 Valiliğe gönderildi · ${tarihYaz(k.gonderildi_zamani)}${k.gonderen ? ` · ${esc(yonAd(k.gonderen))}` : ""}` : "Henüz gönderildi işaretlenmedi"}</div>` : ""}
-          ${ROL === "mudur" && ["il", "deniz", "saatlik"].includes(k.tur) ? `<div class="dugmeler" style="margin-bottom:12px">${k.gonderildi_zamani ? `<button class="dugme d-ikinci" id="gonderGeri">↩ Gönderildi işaretini kaldır</button>` : `<button class="dugme d-ana gonder-dugme" id="gonderVer">📨 Gönderildi</button>`}</div>` : ""}
-          ${ROL === "mudur" && ONAYLI_TURLER.includes(k.tur) ? `<div class="dugmeler" style="margin-bottom:12px">${k.onay_zamani ? `<button class="dugme d-ikinci" id="onayGeri">↩ Onayı geri al</button>` : `<button class="dugme d-ana onay-dugme" id="onayVer">✅ Onayla</button>`}</div>` : ""}
+          ${bolgeMuduruMu() && MESAJLI.includes(k.tur) ? `<div class="gonder-panel ${k.gonderim ? "tamam" : ""}"><span>${k.gonderim ? `📨 Valiliğe gönderildi · ${tarihYaz(k.gonderim.zaman)}` : "📨 Valiliğe gönderilmedi"}</span>${k.gonderim ? `<button class="dugme d-ikinci kucuk" id="gonderGeri">↩ Kaldır</button>` : `<button class="dugme d-ana kucuk gonder-dugme" id="gonderVer">📨 Gönderildi</button>`}</div>` : ""}
+          ${ONAYLI_TURLER.includes(k.tur) ? `<div class="onay-panel"><div class="onay-panel-bas">Müdür onayları <b>${onaySayisi(k)} / ${yonListe().length}</b></div>${onayHucreleri(k, true)}</div>` : ""}
           <div class="dugmeler" id="mesajBtn" ${genis() ? "" : "hidden"} style="margin-top:12px">
             ${k.metin ? `<button class="dugme d-ana" id="kopyalaMetin">📋 Metni Kopyala</button>` : ""}
             ${duzeltebilir ? `<button class="dugme d-ikinci" id="duzenle">✏️ Metni Düzelt</button>` : ""}
@@ -466,21 +544,19 @@ async function sayfaKayit(id) {
   for (const [bid, deger] of [["gonderVer", true], ["gonderGeri", false]]) {
     const b = document.getElementById(bid);
     if (b) b.onclick = async () => {
-      if (!deger && !confirm("Gönderildi işareti kaldırılsın mı?")) return;
+      if (!deger && !(await onayKutusu("Gönderildi işareti kaldırılsın mı?"))) return;
       b.disabled = true;
       try { await kayitGonderildi(k.id, deger); await yenile(); sayfaKayit(id); bildir(deger ? "Gönderildi olarak işaretlendi" : "İşaret kaldırıldı"); }
       catch (e) { durum.innerHTML = `<span class="hata">${esc(e.message)}</span>`; b.disabled = false; }
     };
   }
-  for (const [bid, deger] of [["onayVer", true], ["onayGeri", false]]) {
-    const b = document.getElementById(bid);
-    if (b) b.onclick = async () => {
-      if (!deger && !confirm("Onay geri alınsın mı?")) return;
-      b.disabled = true;
-      try { await kayitOnayla(k.id, deger); await yenile(); sayfaKayit(id); bildir(deger ? "Onaylandı" : "Onay geri alındı"); }
-      catch (e) { durum.innerHTML = `<span class="hata">${esc(e.message)}</span>`; b.disabled = false; }
-    };
-  }
+  el().querySelectorAll(".onay-panel .onay-dugme, .onay-panel .geri-dugme").forEach((b) => b.onclick = async () => {
+    const deger = b.classList.contains("onay-dugme");
+    if (!deger && !(await onayKutusu("Onayınız geri alınsın mı?"))) return;
+    b.disabled = true;
+    try { await kayitOnayla(k.id, deger); await yenile(); menuCiz(); sayfaKayit(id); bildir(deger ? "Onaylandı" : "Onayınız geri alındı"); }
+    catch (e) { durum.innerHTML = `<span class="hata">${esc(e.message)}</span>`; b.disabled = false; }
+  });
   const duz = document.getElementById("duzenle");
   if (duz) duz.onclick = () => {
     mesajGoster(true);
@@ -495,7 +571,7 @@ async function sayfaKayit(id) {
   };
   const sil = document.getElementById("sil");
   if (sil) sil.onclick = async () => {
-    if (!confirm(`"${k.baslik}" silinsin mi?\nBu işlem geri alınamaz.`)) return;
+    if (!(await onayKutusu(`"${k.baslik}" silinsin mi?\nBu işlem geri alınamaz.`))) return;
     try {
       await kayitSil(k);
       await yenile(); location.hash = "#/"; bildir("Kayıt silindi");
@@ -510,15 +586,15 @@ function sayfaGiris() {
     if (YENI_GIRIS) {       // giriş formundan yeni gelindiyse role göre doğru sayfaya git
       YENI_GIRIS = false;
       if (ROL === "mudur") { location.hash = "#/onay"; return; }
-      if (ROL === "yukleyen" && genis()) { location.hash = "#/yukle"; return; }
+      if (ROL === "yukleyen" && genis()) { location.hash = "#/klasor"; return; }
       if (location.hash !== "#/") { location.hash = "#/"; return; }
       yonlendir().catch(() => {}); return;
     }
     const ad = ROL === "mudur" ? "Müdür" : ROL === "yukleyen" ? "Yükleme yetkilisi" : "Görüntüleme hesabı";
     el().innerHTML = `<h2>Hesap</h2><div class="kart dar"><p style="margin-top:0">Giriş yapıldı: <b>${esc(OTURUM.email || "")}</b><br><span style="color:var(--soluk)">${ad}</span></p>
       ${ROL === "yukleyen" && !genis() ? `<p style="color:var(--soluk);font-size:14px">Yükleme yalnızca bilgisayardan yapılır.</p>` : ""}
-      ${ROL === "mudur" ? `<a class="dugme d-ana genis" style="margin-bottom:10px" href="#/onay">✅ Onay bekleyen uyarılar</a><a class="dugme d-ikinci genis" style="margin-bottom:10px" href="#/sifre">🔑 Şifremi değiştir</a>` : ""}
-      ${ROL === "yukleyen" && genis() ? `<a class="dugme d-ana genis" style="margin-bottom:10px" href="#/yukle">＋ Yükleme sayfası</a>` : ""}
+      ${ROL === "mudur" ? `<a class="dugme d-ana genis" style="margin-bottom:10px" href="#/onay">✅ Onay bekleyen uyarılar</a><button type="button" class="dugme d-ikinci genis" style="margin-bottom:10px" data-tercih>⚙️ Tercihler</button>` : ""}
+      ${ROL === "yukleyen" && genis() ? `<a class="dugme d-ana genis" style="margin-bottom:10px" href="#/klasor">＋ Yükleme sayfası</a>` : ""}
       <button class="dugme d-ikinci genis" id="cikis">Çıkış yap</button></div>`;
     document.getElementById("cikis").onclick = async () => { await sb.auth.signOut(); };
     return;
@@ -536,22 +612,24 @@ function sayfaGiris() {
   };
   document.getElementById("gir").onclick = gir;
   document.getElementById("sifre").onkeydown = (e) => { if (e.key === "Enter") gir(); };
+  gozEkle();
 }
 
 /* ---------- Sayfa: Şifre değiştir (yönetici hesapları) ---------- */
 function sayfaSifre() {
   if (ROL !== "mudur") return sayfaGiris();
   el().innerHTML = `<h2>Şifremi değiştir</h2><div class="kart dar">
-    <p style="margin-top:0;color:var(--soluk);font-size:14px">${esc(kullaniciAdi())} · en az 8 karakter olmalı.</p>
+    <p style="margin-top:0;color:var(--soluk);font-size:14px">${esc(kullaniciAdi())} · en az 10 karakter olmalı.</p>
     <label>Mevcut şifre</label><input type="password" id="eskiSifre" autocomplete="current-password">
     <label>Yeni şifre</label><input type="password" id="yeniSifre" autocomplete="new-password">
     <label>Yeni şifre (tekrar)</label><input type="password" id="yeniSifre2" autocomplete="new-password">
     <button class="dugme d-ana genis" id="sifreKaydet">Şifreyi değiştir</button><div class="durum" id="durum"></div></div>`;
+  gozEkle();
   const d = document.getElementById("durum"), v = (i) => document.getElementById(i).value;
   document.getElementById("sifreKaydet").onclick = async (ev) => {
     const eski = v("eskiSifre"), yeni = v("yeniSifre");
     if (!eski) { d.innerHTML = `<span class="hata">Mevcut şifrenizi yazın.</span>`; return; }
-    if (yeni.length < 8) { d.innerHTML = `<span class="hata">Yeni şifre en az 8 karakter olmalı.</span>`; return; }
+    if (yeni.length < 10) { d.innerHTML = `<span class="hata">Yeni şifre en az 10 karakter olmalı.</span>`; return; }
     if (yeni !== v("yeniSifre2")) { d.innerHTML = `<span class="hata">Yeni şifreler aynı değil.</span>`; return; }
     if (yeni === eski) { d.innerHTML = `<span class="hata">Yeni şifre mevcut şifreden farklı olmalı.</span>`; return; }
     ev.target.disabled = true; d.textContent = "Kontrol ediliyor…";
@@ -568,48 +646,44 @@ function sayfaSifre() {
 /* ---------- Sayfa: Müdür onayı ---------- */
 function sayfaOnay() {
   if (ROL !== "mudur" && ROL !== "yukleyen") return sayfaGiris();
-  const mudur = ROL === "mudur";
-  const bekleyen = sirala(TUM.filter(onayBekliyor));
-  const onayli = sirala(TUM.filter((k) => ONAYLI_TURLER.includes(k.tur) && k.onay_zamani)).sort((a, b) => new Date(b.onay_zamani) - new Date(a.onay_zamani)).slice(0, 10);
-  const gonderHtml = (k) => !mudur || !["il", "deniz", "saatlik"].includes(k.tur) ? (k.gonderildi_zamani ? `<span class="onay-durum tamam">📨 Gönderildi</span>` : "")
-    : k.gonderildi_zamani ? `<span class="onay-durum tamam">📨 ${tarihYaz(k.gonderildi_zamani)}</span><button class="dugme d-ikinci gonder-geri" data-id="${k.id}">↩ Gönderildi işaretini kaldır</button>` : `<button class="dugme d-ana gonder-dugme" data-id="${k.id}">📨 Gönderildi</button>`;
+  const mudur = ROL === "mudur", bolge = bolgeMuduruMu();
+  const uyarilar = TUM.filter((k) => ONAYLI_TURLER.includes(k.tur));
+  const bekleyen = sirala(uyarilar.filter(onayBekliyor));
+  const tamam = mudur
+    ? uyarilar.filter(benOnayladim).sort((a, b) => new Date(b.onaylar[benimEposta()]) - new Date(a.onaylar[benimEposta()])).slice(0, 10)
+    : sirala(uyarilar.filter(tamOnay)).slice(0, 10);
+  const gonderHtml = (k) => !bolge ? "" : k.gonderim
+    ? `<span class="onay-durum tamam">📨 Gönderildi · ${kisaZaman(k.gonderim.zaman)}</span><button class="dugme d-ikinci gonder-geri" data-id="${k.id}">↩ Gönderildi işaretini kaldır</button>`
+    : `<button class="dugme d-ana gonder-dugme" data-id="${k.id}">📨 Gönderildi</button>`;
   const kart = (k) => `<div class="kart onay-kart"><a class="onay-baslik" href="#/kayit/${k.id}"><b>${esc(k.baslik)}</b><span class="zaman">${tarihYaz(k.tarih)}</span></a>
       ${k.metin ? `<p class="ozet">${esc(k.metin)}</p>` : ""}
-      <div class="dugmeler"><button class="dugme d-ikinci pdf-ac" data-id="${k.id}">📄 PDF'i Aç</button>
-      ${k.onay_zamani ? `<span class="onay-durum tamam">✅ ${tarihYaz(k.onay_zamani)}${k.onaylayan ? ` · ${esc(yonAd(k.onaylayan))}` : ""}</span>${mudur ? `<button class="dugme d-ikinci geri-dugme" data-id="${k.id}">↩ Onayı Geri Al</button>` : ""}` : mudur ? `<button class="dugme d-ana onay-dugme" data-id="${k.id}">✅ Onayla</button>` : `<span class="onay-durum bekle">⏳ Müdür onayı bekleniyor</span>`}${gonderHtml(k)}</div></div>`;
-  el().innerHTML = `<h2>${mudur ? "Onay bekleyen uyarılar" : "Müdür onayı durumu"} <span class="sayi">${bekleyen.length}</span></h2>
-    ${mudur ? "" : `<p class="onay-ozet-satir">⏳ <b>${bekleyen.length}</b> uyarı onay bekliyor · ✅ <b>${TUM.filter((k) => ONAYLI_TURLER.includes(k.tur) && k.onay_zamani && gunAl(k.onay_zamani) === gunAl(new Date())).length}</b> uyarı bugün onaylandı</p>`}
-    ${bekleyen.length ? bekleyen.map(kart).join("") : `<p class="bos">Onay bekleyen uyarı yok.</p>`}
-    ${onayli.length ? `<h3 style="margin-top:26px">Son onaylananlar</h3>${onayli.map(kart).join("")}` : ""}<div class="durum" id="durum"></div>`;
-  el().querySelectorAll(".pdf-ac").forEach((b) => b.onclick = async () => {
-    location.hash = "#/pdf/" + b.dataset.id;
-  });
-  el().querySelectorAll(".geri-dugme").forEach((b) => b.onclick = async () => {
-    if (!confirm("Bu uyarının onayı geri alınsın mı?")) return;
+      ${onayHucreleri(k, true)}
+      <div class="dugmeler"><button class="dugme d-ikinci pdf-ac" data-id="${k.id}">📄 PDF'i Aç</button>${gonderHtml(k)}</div></div>`;
+  const bugun = uyarilar.filter((k) => tamOnay(k) && gunAl(k.tarih) === gunAl(new Date())).length;
+  el().innerHTML = `<h2>${mudur ? "Onayınızı bekleyen uyarılar" : "Müdür onayı durumu"} <span class="sayi">${bekleyen.length}</span></h2>
+    ${mudur ? "" : `<p class="onay-ozet-satir">⏳ <b>${bekleyen.length}</b> uyarının onayı tamamlanmadı · ✅ bugünkü uyarılardan <b>${bugun}</b> tanesi tam onaylı</p>`}
+    ${bekleyen.length ? bekleyen.map(kart).join("") : `<p class="bos">${mudur ? "Onayınızı bekleyen uyarı yok." : "Onay bekleyen uyarı yok."}</p>`}
+    ${tamam.length ? `<h3 style="margin-top:26px">${mudur ? "Son onayladıklarınız" : "Son tam onaylananlar"}</h3>${tamam.map(kart).join("")}` : ""}<div class="durum" id="durum"></div>`;
+  const hata = (b, e) => { document.getElementById("durum").innerHTML = `<span class="hata">${esc(e.message)}</span>`; b.disabled = false; };
+  el().querySelectorAll(".pdf-ac").forEach((b) => b.onclick = () => { location.hash = "#/pdf/" + b.dataset.id; });
+  el().querySelectorAll(".onay-dugme, .geri-dugme").forEach((b) => b.onclick = async () => {
+    const ver = b.classList.contains("onay-dugme");
+    if (!ver && !(await onayKutusu("Onayınız geri alınsın mı?"))) return;
     b.disabled = true;
-    try { await kayitOnayla(b.dataset.id, false); await yenile(); menuCiz(); sayfaOnay(); bildir("Onay geri alındı"); }
-    catch (e) { document.getElementById("durum").innerHTML = `<span class="hata">${esc(e.message)}</span>`; b.disabled = false; }
+    try { await kayitOnayla(b.dataset.id, ver); await yenile(); menuCiz(); sayfaOnay(); bildir(ver ? "Onaylandı" : "Onayınız geri alındı"); } catch (e) { hata(b, e); }
   });
-  el().querySelectorAll(".gonder-dugme,.gonder-geri").forEach((b) => b.onclick = async () => {
+  el().querySelectorAll(".gonder-dugme, .gonder-geri").forEach((b) => b.onclick = async () => {
     const ver = b.classList.contains("gonder-dugme");
-    if (!ver && !confirm("Gönderildi işareti kaldırılsın mı?")) return;
+    if (!ver && !(await onayKutusu("Gönderildi işareti kaldırılsın mı?"))) return;
     b.disabled = true;
-    try { await kayitGonderildi(b.dataset.id, ver); await yenile(); menuCiz(); sayfaOnay(); bildir(ver ? "Gönderildi olarak işaretlendi" : "İşaret kaldırıldı"); }
-    catch (e) { document.getElementById("durum").innerHTML = `<span class="hata">${esc(e.message)}</span>`; b.disabled = false; }
-  });
-  el().querySelectorAll(".onay-dugme").forEach((b) => b.onclick = async () => {
-    b.disabled = true;
-    try { await kayitOnayla(b.dataset.id, true); await yenile(); menuCiz(); sayfaOnay(); bildir("Onaylandı"); }
-    catch (e) { document.getElementById("durum").innerHTML = `<span class="hata">${esc(e.message)}</span>`; b.disabled = false; }
+    try { await kayitGonderildi(b.dataset.id, ver); await yenile(); sayfaOnay(); bildir(ver ? "Gönderildi olarak işaretlendi" : "İşaret kaldırıldı"); } catch (e) { hata(b, e); }
   });
 }
 function onayKarti() {
   if ((ROL !== "mudur" && ROL !== "yukleyen") || !document.getElementById("icerik") || (location.hash && location.hash !== "#/")) return;
-  const n = TUM.filter(onayBekliyor).length;
-  const bugunOnay = TUM.filter((k) => ONAYLI_TURLER.includes(k.tur) && k.onay_zamani && gunAl(k.onay_zamani) === gunAl(new Date())).length;
-  const mudur = ROL === "mudur";
-  const baslik = mudur ? (n ? `${n} uyarı onayınızı bekliyor` : "Onay bekleyen uyarı yok") : (n ? `${n} uyarı müdür onayı bekliyor` : "Onay bekleyen uyarı yok");
-  const alt = `${bugunOnay} uyarı bugün onaylandı · ` + (mudur ? (n ? "Görüntülemek ve onaylamak için dokunun" : "Yeni uyarılar yüklenince burada görünür") : "Ayrıntı için dokunun");
+  const n = TUM.filter(onayBekliyor).length, mudur = ROL === "mudur";
+  const baslik = mudur ? (n ? `${n} uyarı onayınızı bekliyor` : "Onayınızı bekleyen uyarı yok") : (n ? `${n} uyarının müdür onayı tamamlanmadı` : "Onay bekleyen uyarı yok");
+  const alt = mudur ? (n ? "Görüntülemek ve onaylamak için dokunun" : "Yeni uyarılar yüklenince burada görünür") : "Ayrıntı için dokunun";
   el().insertAdjacentHTML("afterbegin", `<a class="kart bildirim-kart onay-ozet ${n ? "var" : ""}" id="onayKart" href="#/onay"><p style="margin:0"><b>${n ? "⏳" : "✅"} ${baslik}</b><span style="display:block;color:var(--soluk);font-size:14px;margin-top:4px">${alt}</span></p></a>`);
 }
 
@@ -621,7 +695,7 @@ function sayfaYukle() {
   if (ROL !== "yukleyen") return sayfaGiris();
   const simdi = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16);
   el().innerHTML = `<h2>Yeni Kayıt Yükle</h2>
-    <a class="klasor-kisayol" href="#/klasor"><span>📁</span><div><b>Klasörden Yükle</b><small>Bilgisayardaki bir klasörden birçok PDF'i tek seferde yükleyin</small></div><i>›</i></a>
+    <a class="klasor-kisayol" href="#/klasor"><span>📁</span><div><b>Klasörden Yükle</b><small>Uyarı klasöründeki yeni PDF'leri otomatik bulur</small></div><i>›</i></a>
     <form class="kart dar" id="form">
       <label>Kayıt türü</label>
       <select id="tur">${Object.entries(T).map(([k, v]) => `<option value="${k}">${v.ikon} ${esc(v.ad)}</option>`).join("")}</select>
@@ -736,136 +810,179 @@ async function klasorGez(handle, yol = "", derinlik = 0, cikti = []) {
   return cikti;
 }
 
+let KLASOR_TARA = null;          // açık klasör sayfasının "yeniden tara" işlevi (pencereye dönünce kendiliğinden çalışır)
+window.addEventListener("focus", () => { if (KLASOR_TARA && (location.hash || "").startsWith("#/klasor")) KLASOR_TARA(true); });
+
 function sayfaKlasor() {
   if (!genis()) return sayfaYukle();
-  if (ROL !== "yukleyen") { location.hash = "#/yukle"; return; }
-  el().innerHTML = `<div class="yol"><a href="#/yukle">Yükle</a> › Klasörden Yükle</div>
-    <h2>Klasörden Yükle</h2>
-    <div class="kart">
-      <p style="margin-top:0;color:var(--soluk);font-size:14px">Bilgisayardaki bir klasörü seçin. İçindeki PDF'ler bulunur; tür, il, numara ve tarih <b>dosya adından tahmin edilir</b>. Yüklemeden önce hepsini kontrol edip düzeltebilirsiniz. Aynı adlı <b>.txt</b> dosyası varsa içeriği Vali Mesajı olarak alınır.</p>
-      <div class="cipler" id="aralik" style="margin-bottom:12px"></div>
-      <div class="dugmeler">
-        <button class="dugme d-ana" id="klasorSec">📁 Klasör Seç</button>
-        <button class="dugme d-ikinci" id="sonKlasor" style="display:none"></button>
-      </div>
-      <input type="file" id="klasorGiris" webkitdirectory multiple style="display:none">
-      <div class="durum" id="durum"></div>
+  if (ROL !== "yukleyen") { location.hash = "#/"; return; }
+  el().innerHTML = `<div class="klasor-ust">
+      <div><h2 style="margin:0">Yükle</h2><p class="klasor-alt" id="klasorAd">Uyarı klasörü seçilmedi</p></div>
+      <div class="dugmeler" style="margin:0">
+        <button class="dugme d-ana" id="tara">⚡ Yeni dosyaları bul</button>
+        <button class="dugme d-ikinci" id="klasorSec">📁 Klasör seç</button>
+        <a class="dugme d-ikinci" href="#/yukle">📄 Tek dosya</a>
+      </div></div>
+    <div class="klasor-arac">
+      <div class="cipler" id="aralik"></div>
+      <input type="search" id="kAra" class="arama" placeholder="Ara: dosya adı, il veya numara" autocomplete="off">
     </div>
+    <input type="file" id="klasorGiris" webkitdirectory multiple style="display:none">
+    <div class="durum" id="durum"></div>
     <div id="satirlar"></div>`;
   const durum = document.getElementById("durum");
-  let satirlar = [];
+  let satirlar = [], tumDosyalar = [], handle = null, kaynak = null, mesgul = false, sonTarama = 0, araMetin = "", eskiGoster = false;
 
-  // Yalnızca yakın zamanda değişen dosyalar listelenir (klasörde çok eski dosya olsa da liste kısa kalır)
   const ARALIKLAR = [[24, "Son 24 saat"], [72, "Son 3 gün"], [168, "Son 7 gün"], [0, "Tümü"]];
-  let aralik = +tercih("klasorAralik", "24"), tumDosyalar = [];
+  let aralik = +tercih("klasorAralik", "24");
   const aralikCiz = () => { document.getElementById("aralik").innerHTML = ARALIKLAR.map(([h, ad]) => `<button type="button" class="cip ${h === aralik ? "aktif" : ""}" data-h="${h}">${ad}</button>`).join(""); };
   aralikCiz();
   document.getElementById("aralik").onclick = (e) => { const b = e.target.closest("[data-h]"); if (!b) return; aralik = +b.dataset.h; tercihYaz("klasorAralik", String(aralik)); aralikCiz(); if (tumDosyalar.length) hazirla(tumDosyalar); };
+  document.getElementById("kAra").oninput = (e) => { araMetin = fold(e.target.value.trim()); ciz(); };
+
+  const onBaslik = (r) => {
+    if (!r.tur) return "Türü belirsiz";
+    if (r.tur === "il") return `${r.no || "?"} Nolu ${r.il} Uyarısı`;
+    if (r.tur === "deniz") return `${r.no || "?"} Nolu Deniz Uyarısı`;
+    return `${T[r.tur].ad} · ${r.tarih ? r.tarih.slice(8, 10) + "." + r.tarih.slice(5, 7) + "." + r.tarih.slice(0, 4) : ""}`;
+  };
   const hazirla = async (dosyalar) => {
     tumDosyalar = dosyalar;
-    durum.textContent = "Dosyalar okunuyor…";
     const pdfler = dosyalar.filter((d) => /\.pdf$/i.test(d.ad));
     const txt = {};
     for (const d of dosyalar.filter((x) => /\.txt$/i.test(x.ad))) txt[fold(d.ad.replace(/\.txt$/i, ""))] = d;
-    satirlar = [];
+    const onceki = new Map(satirlar.map((r) => [r.yol + "|" + r.dosya.lastModified, r]));   // yazılanlar kaybolmasın
+    const yeniler = [];
     let gizlenen = 0;
     for (const d of pdfler) {
       const dosya = await d.al();
       if (aralik && Date.now() - dosya.lastModified > aralik * 3600e3) { gizlenen++; continue; }
+      const eski = onceki.get(d.yol + "|" + dosya.lastModified);
+      if (eski) { if (eski.durum !== "tamam") eski.zatenVar = varMi(eski); yeniler.push(eski); continue; }
       const g = dosyaTahmin(d.ad, dosya.lastModified);
       let metin = "";
       const e = txt[fold(d.ad.replace(/\.pdf$/i, ""))];
       if (e) { try { metin = (await (await e.al()).text()).trim(); } catch {} }
       const form = formAyikla(metin);
-      if (form) {           // program çıktısı: metni temizle, numara/tarih/il bilgisini formdan al (dosya adından daha güvenilir)
-        metin = "";   // form verisi Vali Mesajı değil; mesajı yükleyen önizlemede yapıştırır
+      if (form) {           // program çıktısı: Vali Mesajı değil; yalnızca numara/tarih/il bilgisini al
+        metin = "";
         if (!g.tur) g.tur = form.deniz ? "deniz" : (form.il ? "il" : "");
         if (form.no && (g.tur === "il" || g.tur === "deniz")) g.no = form.no;
         if (form.il && g.tur === "il") g.il = form.il;
         if (form.tarih) { g.tarih = form.tarih; g.tarihKaynak = "form"; }
       }
-      const r = { dosya, ad: d.ad, yol: d.yol, ...g, metin, durum: "", sec: true };
+      const r = { dosya, ad: d.ad, yol: d.yol, ...g, metin, durum: "" };
       r.zatenVar = varMi(r);
       r.sec = !r.zatenVar && !!r.tur;
-      satirlar.push(r);
+      yeniler.push(r);
     }
-    satirlar.sort((a, b) => b.tarih.localeCompare(a.tarih));
-    durum.textContent = !pdfler.length ? "Bu klasörde PDF bulunamadı." : !satirlar.length ? `Seçili aralıkta yeni PDF yok (${gizlenen} eski dosya gizlendi). Üstten daha geniş bir aralık seçebilirsiniz.` : gizlenen ? `${gizlenen} eski dosya gizlendi.` : "";
+    satirlar = yeniler.sort((a, b) => b.dosya.lastModified - a.dosya.lastModified);
+    durum.textContent = !pdfler.length ? "Bu klasörde PDF bulunamadı." : !satirlar.length ? `Seçili sürede yeni PDF yok${gizlenen ? ` (${gizlenen} eski dosya gizli; üstten "Tümü"nü seçebilirsiniz)` : ""}.` : "";
     ciz();
   };
 
-  const secenekTur = (v) => `<option value="">— seçin —</option>` + Object.entries(T).map(([k, t]) => `<option value="${k}" ${k === v ? "selected" : ""}>${esc(t.ad)}</option>`).join("");
-  const satirHtml = (r, i) => {
-    const t = T[r.tur] || {};
-    return `<div class="satir ${r.durum === "tamam" ? "tamam" : r.durum.startsWith("Hata") ? "hatali" : ""}" data-i="${i}">
-      <div class="satir-yol">${esc(r.yol && r.yol !== r.ad ? r.yol.slice(0, -r.ad.length) : "")}</div>
-      <div class="satir-ust"><label class="sec"><input type="checkbox" data-a="sec" ${r.sec ? "checked" : ""} ${r.durum === "tamam" ? "disabled" : ""}><span class="dosyaad">${esc(r.ad)}</span></label>
-        <span class="satir-durum">${r.durum === "tamam" ? "✅ Yüklendi" : r.durum ? esc(r.durum) : r.zatenVar ? "Zaten yüklü" : !r.tur ? "Tür seçin" : ""}</span></div>
-      <div class="satir-alanlar">
+  const secenekTur = (v) => `<option value="">— tür seçin —</option>` + Object.entries(T).map(([k, t]) => `<option value="${k}" ${k === v ? "selected" : ""}>${t.ikon} ${esc(t.ad)}</option>`).join("");
+  const satirHtml = (r) => {
+    const i = satirlar.indexOf(r), t = T[r.tur] || {}, bitti = r.durum === "tamam", hatali = r.durum.startsWith("Hata");
+    const altYol = r.yol && r.yol !== r.ad ? r.yol.slice(0, -r.ad.length) : "";
+    return `<div class="satir ${bitti ? "tamam" : hatali ? "hatali" : ""} ${r.tur ? "" : "belirsiz"}" data-i="${i}">
+      <div class="satir-ust">
+        ${bitti || r.zatenVar ? "" : `<label class="sec" title="Toplu yüklemeye dahil et"><input type="checkbox" data-a="sec" ${r.sec ? "checked" : ""}></label>`}
+        <div class="satir-bas"><b>${t.ikon || "❔"} ${esc(onBaslik(r))}</b><small>${esc(altYol)}${esc(r.ad)} · ${kisaZaman(r.dosya.lastModified)}</small></div>
+        <span class="satir-durum">${bitti ? "✅ Yüklendi" : hatali ? esc(r.durum) : r.zatenVar ? "Zaten yüklü" : r.durum ? esc(r.durum) : ""}</span>
+        ${bitti || r.zatenVar ? "" : `<button type="button" class="dugme d-ana kucuk" data-tek ${r.tur ? "" : "disabled"}>⬆️ Yükle</button>`}
+      </div>
+      ${bitti ? "" : `<div class="satir-alanlar">
         <select data-a="tur">${secenekTur(r.tur)}</select>
         ${t.ilGerekli ? `<select data-a="il">${AYAR.iller.map((x) => `<option ${x === r.il ? "selected" : ""}>${esc(x)}</option>`).join("")}</select>` : ""}
-        ${t.noGerekli ? `<input data-a="no" inputmode="numeric" placeholder="No" value="${esc(r.no)}" maxlength="20">` : ""}
+        ${t.noGerekli ? `<input data-a="no" inputmode="numeric" placeholder="Uyarı no" value="${esc(r.no)}" maxlength="20">` : ""}
         <input type="datetime-local" data-a="tarih" value="${esc(r.tarih)}">
       </div>
-      ${MESAJLI.includes(r.tur) ? `<div class="vm-alan"><label>💬 Vali Mesajı <small>(WhatsApp’tan kopyalayıp buraya yapıştırın)</small></label><textarea data-a="metin" rows="5" placeholder="Vali Mesajı’nı buraya yapıştırın">${esc(r.metin)}</textarea></div>`
-        : `<details><summary>${r.metin ? "Metin var (" + r.metin.length + " karakter)" : "Metin ekle"}</summary><textarea data-a="metin" rows="4" placeholder="${esc(t.metin || "Metin")}">${esc(r.metin)}</textarea></details>`}
+      ${MESAJLI.includes(r.tur) && !r.zatenVar ? `<div class="vm-alan"><div class="vm-bas"><label>💬 Vali Mesajı</label><button type="button" class="dugme d-ikinci kucuk" data-yapistir>📋 Panodan yapıştır</button></div><textarea data-a="metin" rows="4" placeholder="WhatsApp’tan kopyaladığınız Vali Mesajı’nı buraya yapıştırın">${esc(r.metin)}</textarea></div>` : ""}`}
     </div>`;
   };
+  const uyar = (r) => !araMetin || fold(`${r.ad} ${r.yol} ${onBaslik(r)}`).includes(araMetin);
   const ciz = () => {
     const kap = document.getElementById("satirlar");
     if (!satirlar.length) { kap.innerHTML = ""; return; }
-    const n = satirlar.filter((r) => r.sec && r.durum !== "tamam").length;
-    kap.innerHTML = `<div class="toplu"><b>${satirlar.length} PDF bulundu</b>
-      <span>${satirlar.filter((r) => r.zatenVar).length} zaten yüklü · ${satirlar.filter((r) => !r.tur).length} türü belirsiz</span></div>
-      <div class="satirlar" id="liste">${satirlar.map(satirHtml).join("")}</div>
-      <button class="dugme d-ana genis" id="hepsiniYukle" ${n ? "" : "disabled"}>⬆️ Seçilenleri Yükle (${n})</button>`;
-    document.getElementById("hepsiniYukle").onclick = yukleHepsi;
+    const gorunen = satirlar.filter(uyar);
+    const yeni = gorunen.filter((r) => !r.zatenVar && r.durum !== "tamam"), biten = gorunen.filter((r) => r.durum === "tamam"), eski = gorunen.filter((r) => r.zatenVar && r.durum !== "tamam");
+    const n = yeni.filter((r) => r.sec && r.tur).length;
+    kap.innerHTML = `
+      ${yeni.length ? `<div class="toplu"><b>${yeni.length} yeni dosya</b>${yeni.some((r) => !r.tur) ? `<span class="hata">${yeni.filter((r) => !r.tur).length} dosyanın türünü seçin</span>` : ""}</div>
+        <div class="satirlar">${yeni.map(satirHtml).join("")}</div>
+        <div class="yapiskan"><button class="dugme d-ana genis" id="hepsiniYukle" ${n ? "" : "disabled"}>⬆️ ${n > 1 ? `Seçilen ${n} dosyayı yükle` : n ? "Dosyayı yükle" : "Yüklenecek dosya seçilmedi"}</button></div>`
+      : `<p class="bos">✅ ${araMetin ? "Aramaya uyan yeni dosya yok." : "Yüklenmemiş yeni dosya yok."}</p>`}
+      ${biten.length ? `<div class="toplu"><b>Bu oturumda yüklenenler (${biten.length})</b></div><div class="satirlar">${biten.map(satirHtml).join("")}</div>` : ""}
+      ${eski.length ? `<button type="button" class="eski-ac" id="eskiAc">${eskiGoster ? "▾" : "▸"} Sitede zaten olan ${eski.length} dosya</button>${eskiGoster ? `<div class="satirlar soluk">${eski.map(satirHtml).join("")}</div>` : ""}` : ""}`;
+    const b = document.getElementById("hepsiniYukle"); if (b) b.onclick = () => yukle(yeni.filter((r) => r.sec && r.tur));
+    const ea = document.getElementById("eskiAc"); if (ea) ea.onclick = () => { eskiGoster = !eskiGoster; ciz(); };
   };
   const kapsayici = document.getElementById("satirlar");
   kapsayici.addEventListener("change", degis);
   kapsayici.addEventListener("input", degis);
+  kapsayici.addEventListener("click", async (e) => {
+    const satir = e.target.closest(".satir"); if (!satir) return;
+    const r = satirlar[+satir.dataset.i];
+    if (e.target.closest("[data-tek]")) return yukle([r]);
+    if (e.target.closest("[data-yapistir]")) {
+      try { r.metin = (await navigator.clipboard.readText()).trim(); satir.querySelector('[data-a="metin"]').value = r.metin; bildir(r.metin ? "Yapıştırıldı" : "Pano boş"); }
+      catch { bildir("Panoya erişilemedi; kutuya tıklayıp Ctrl+V ile yapıştırın"); satir.querySelector('[data-a="metin"]').focus(); }
+    }
+  });
   function degis(e) {
     const a = e.target.dataset && e.target.dataset.a, satir = e.target.closest && e.target.closest(".satir");
     if (!a || !satir) return;
     const r = satirlar[+satir.dataset.i];
-    if (a === "sec") r.sec = e.target.checked;
-    else if (a === "tur") { r.tur = e.target.value; r.zatenVar = varMi(r); r.sec = !!r.tur && !r.zatenVar; ciz(); return; }
-    else { r[a] = e.target.value; if (a !== "metin") r.zatenVar = varMi(r); }
-    if (a === "sec") { const n = satirlar.filter((x) => x.sec && x.durum !== "tamam").length; const b = document.getElementById("hepsiniYukle"); b.textContent = `⬆️ Seçilenleri Yükle (${n})`; b.disabled = !n; }
+    if (a === "sec") { r.sec = e.target.checked; ciz(); return; }
+    if (a === "tur") { r.tur = e.target.value; r.zatenVar = varMi(r); r.sec = !!r.tur && !r.zatenVar; ciz(); return; }
+    r[a] = e.target.value;
+    if (a !== "metin") { const once = r.zatenVar; r.zatenVar = varMi(r); if (once !== r.zatenVar && e.type === "change") ciz(); }
   }
-  async function yukleHepsi() {
-    const btn = document.getElementById("hepsiniYukle"); btn.disabled = true;
+  async function yukle(liste) {
+    if (!liste.length || mesgul) return;
+    const bosMesaj = liste.filter((r) => MESAJLI.includes(r.tur) && !String(r.metin || "").trim());
+    if (bosMesaj.length && !(await onayKutusu(`${bosMesaj.length === 1 ? "Bir dosyada" : bosMesaj.length + " dosyada"} Vali Mesajı boş. Yine de yüklensin mi?\n(Mesajı sonradan "Metni Düzelt" ile ekleyebilirsiniz; bildirim metinsiz gider.)`, "Yükle", "Vazgeç"))) return;
+    mesgul = true;
     let basarili = 0, hata = 0;
-    for (let i = 0; i < satirlar.length; i++) {
-      const r = satirlar[i]; if (!r.sec || r.durum === "tamam") continue;
-      const t = T[r.tur];
-      const kutu = document.querySelector(`.satir[data-i="${i}"] .satir-durum`);
-      if (!t) { r.durum = "Hata: tür seçilmedi"; hata++; continue; }
-      kutu.textContent = "Yükleniyor…";
+    for (const r of liste) {
+      const kutu = document.querySelector(`.satir[data-i="${satirlar.indexOf(r)}"] .satir-durum`);
+      if (kutu) kutu.textContent = "Yükleniyor…";
       try { await kayitEkle({ tur: r.tur, il: r.il, no: r.no, tarih: new Date(r.tarih + ":00+03:00"), metin: r.metin, dosya: r.dosya }); r.durum = "tamam"; basarili++; }
       catch (e) { r.durum = "Hata: " + e.message; hata++; }
     }
-    await yenile();
+    await yenile(); menuCiz();
     satirlar.forEach((r) => { if (r.durum !== "tamam") r.zatenVar = varMi(r); });
-    ciz();
-    bildir(`${basarili} yüklendi${hata ? ", " + hata + " hata" : ""}`);
+    mesgul = false; ciz();
+    bildir(`${basarili} dosya yüklendi${hata ? ", " + hata + " hata" : ""}`);
   }
 
-  // Klasör seçme
+  // Klasör: seçilen klasör hatırlanır; izin varsa sayfa açılınca ve pencereye dönülünce kendiliğinden taranır
+  const adGoster = () => { document.getElementById("klasorAd").textContent = handle ? `📁 ${handle.name} · son tarama ${new Date(sonTarama).toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" })}` : kaynak ? "📁 Seçilen klasör" : "Uyarı klasörü seçilmedi"; };
+  const tara = async (sessiz) => {
+    if (mesgul) return;
+    if (sessiz && Date.now() - sonTarama < 4000) return;
+    if (!handle) { if (kaynak) return hazirla(kaynak); if (!sessiz) document.getElementById("klasorSec").click(); return; }
+    try {
+      let izin = await handle.queryPermission({ mode: "read" });
+      if (izin !== "granted" && !sessiz) izin = await handle.requestPermission({ mode: "read" });
+      if (izin !== "granted") return;
+      if (!sessiz) durum.textContent = "Klasör taranıyor…";
+      sonTarama = Date.now(); await hazirla(await klasorGez(handle)); adGoster();
+    } catch { if (!sessiz) durum.innerHTML = `<span class="hata">Klasöre erişilemedi. "Klasör seç" ile yeniden seçin.</span>`; }
+  };
+  KLASOR_TARA = tara;
+  document.getElementById("tara").onclick = () => tara(false);
   const giris = document.getElementById("klasorGiris");
-  giris.onchange = () => hazirla([...giris.files].map((f) => ({ ad: f.name, yol: f.webkitRelativePath || f.name, al: async () => f })));
+  giris.onchange = () => { kaynak = [...giris.files].map((f) => ({ ad: f.name, yol: f.webkitRelativePath || f.name, al: async () => f })); adGoster(); hazirla(kaynak); };
   document.getElementById("klasorSec").onclick = async () => {
     if (window.showDirectoryPicker) {
-      try { const h = await showDirectoryPicker({ mode: "read" }); idb.koy(h); hazirla(await klasorGez(h)); } catch {}
+      try { handle = await showDirectoryPicker({ id: "uyari-klasoru", mode: "read" }); idb.koy(handle); satirlar = []; await tara(false); } catch {}
     } else giris.click();
   };
   idb.al().then((h) => {
-    if (!h || !h.requestPermission) return;
-    const b = document.getElementById("sonKlasor");
-    b.style.display = ""; b.textContent = `⚡ Yeni uyarıları bul ("${h.name}")`;
-    b.onclick = async () => {
-      try { if ((await h.requestPermission({ mode: "read" })) === "granted") { durum.textContent = "Klasör taranıyor…"; hazirla(await klasorGez(h)); } } catch { durum.innerHTML = `<span class="hata">Klasöre erişilemedi. Yeniden seçin.</span>`; }
-    };
+    if (!h || !h.queryPermission) { durum.textContent = "Başlamak için uyarıların kaydedildiği klasörü seçin (bir kez seçmeniz yeterli)."; return; }
+    handle = h; adGoster(); tara(true);
   });
 }
 
