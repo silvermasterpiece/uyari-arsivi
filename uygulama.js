@@ -147,10 +147,10 @@ async function verileriYukle(zorla) {
     hepsi.push(...data);
     if (data.length < 1000) break;
   }
-  TUM = hepsi.map((k) => ({ ...k, yuklemeZamani: k.yukleme_zamani, il: k.il || "", no: k.no || "", metin: k.metin || "", baslik: baslikUret(k), gun: gunAl(k.tarih), saat: saatAl(k.tarih) }));
+  TUM = hepsi.map((k) => ({ ...k, yuklemeZamani: k.yukleme_zamani, il: k.il || "", no: k.no || "", metin: temizMetin(k.metin), baslik: baslikUret(k), gun: gunAl(k.tarih), saat: saatAl(k.tarih) }));
   sonCekim = Date.now();
   document.getElementById("mkurum").textContent = AYAR.kisaAd;
-  document.getElementById("fkurum").textContent = AYAR.kurumAdi + " · sürüm 15";
+  document.getElementById("fkurum").textContent = AYAR.kurumAdi + " · sürüm 16";
   document.getElementById("fil").innerHTML = AYAR.iller.map((il) => `<a href="#/uyarilar/${encodeURIComponent(il)}">${esc(il)}</a>`).join("");
   document.title = AYAR.siteBasligi + " · " + AYAR.kisaAd;
 }
@@ -602,6 +602,33 @@ function trParcalar(d) {
   const p = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Istanbul", hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }).formatToParts(d).map((x) => [x.type, x.value]));
   return { gun: `${p.year}-${p.month}-${p.day}`, saat: `${p.hour}:${p.minute}` };
 }
+/* ---------- Uyarı programının form verisi (.txt) ---------- */
+// "METEOROLOJİK UYARI FORMU VERİSİ ... <<<MGM_FORM_JSON>>> {...} <<<END_MGM_FORM_JSON>>>" biçimini temiz Vali Mesajı'na çevirir
+function formAyikla(ham) {
+  const t = String(ham || "");
+  if (!/MGM_FORM_JSON|UYARI FORMU VER/i.test(t)) return null;
+  let j = null;
+  const m = t.match(/<<<MGM_FORM_JSON>>>\s*([\s\S]*?)\s*<<<END_MGM_FORM_JSON>>>/);
+  if (m) { try { j = JSON.parse(m[1]); } catch {} }
+  if (!j) {            // JSON okunamazsa üstteki etiketli bölümden al
+    const al = (e) => { const r = t.split(/<<<MGM_FORM_JSON>>>/)[0].match(new RegExp("(?:^|\\n)\\s*" + e + "\\s*:?[ \\t]*\\n?([^\\n]+)", "i")); return r ? r[1].trim() : ""; };
+    j = { genelBaslik: al("Genel Başlık"), beklendigiYer: al("Beklendiği Yer"), gecerlilikPeriyodu: al("Geçerlilik Periyodu"), olasiRiskler: al("Oluşması Muhtemel Riskler"), uyariNo: al("Uyarı No"), tarih: al("Tarih"), saat: al("Saat"), kayitIli: "" };
+  }
+  const parca = [];
+  if (j.genelBaslik) parca.push(String(j.genelBaslik).trim());
+  if (j.beklendigiYer) parca.push(String(j.beklendigiYer).trim());
+  if (j.gecerlilikPeriyodu) parca.push("Geçerlilik: " + String(j.gecerlilikPeriyodu).trim());
+  if (j.olasiRiskler) parca.push("Oluşması muhtemel riskler: " + String(j.olasiRiskler).trim());
+  const tm = String(j.tarih || "").match(/(\d{1,2})\.(\d{1,2})\.(\d{4})/), sm = String(j.saat || "").match(/(\d{1,2}):(\d{2})/);
+  return {
+    mesaj: parca.join("\n\n"),
+    no: j.uyariNo ? String(j.uyariNo).trim() : "",
+    il: AYAR.iller.find((x) => fold(x) === fold(j.kayitIli || "")) || "",
+    deniz: /deniz/i.test(String(j.genelBaslik || "")),
+    tarih: tm ? `${tm[3]}-${tm[2].padStart(2, "0")}-${tm[1].padStart(2, "0")}T${sm ? sm[1].padStart(2, "0") + ":" + sm[2] : "12:00"}` : "",
+  };
+}
+const temizMetin = (m) => { const f = formAyikla(m); return f && f.mesaj ? f.mesaj : String(m || ""); };
 function dosyaTahmin(ad, sonDegisim) {
   const base = ad.replace(/\.pdf$/i, ""), f = fold(base);
   let tur = "", il = AYAR.iller[0];
@@ -683,6 +710,14 @@ function sayfaKlasor() {
       let metin = "";
       const e = txt[fold(d.ad.replace(/\.pdf$/i, ""))];
       if (e) { try { metin = (await (await e.al()).text()).trim(); } catch {} }
+      const form = formAyikla(metin);
+      if (form) {           // program çıktısı: metni temizle, numara/tarih/il bilgisini formdan al (dosya adından daha güvenilir)
+        metin = form.mesaj;
+        if (!g.tur) g.tur = form.deniz ? "deniz" : (form.il ? "il" : "");
+        if (form.no && (g.tur === "il" || g.tur === "deniz")) g.no = form.no;
+        if (form.il && g.tur === "il") g.il = form.il;
+        if (form.tarih) { g.tarih = form.tarih; g.tarihKaynak = "form"; }
+      }
       const r = { dosya, ad: d.ad, yol: d.yol, ...g, metin, durum: "", sec: true };
       r.zatenVar = varMi(r);
       r.sec = !r.zatenVar && !!r.tur;
