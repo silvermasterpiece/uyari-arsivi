@@ -150,7 +150,7 @@ async function verileriYukle(zorla) {
   TUM = hepsi.map((k) => ({ ...k, yuklemeZamani: k.yukleme_zamani, il: k.il || "", no: k.no || "", metin: temizMetin(k.metin), baslik: baslikUret(k), gun: gunAl(k.tarih), saat: saatAl(k.tarih) }));
   sonCekim = Date.now();
   document.getElementById("mkurum").textContent = AYAR.kisaAd;
-  document.getElementById("fkurum").textContent = AYAR.kurumAdi + " · sürüm 16";
+  document.getElementById("fkurum").textContent = AYAR.kurumAdi + " · sürüm 17";
   document.getElementById("fil").innerHTML = AYAR.iller.map((il) => `<a href="#/uyarilar/${encodeURIComponent(il)}">${esc(il)}</a>`).join("");
   document.title = AYAR.siteBasligi + " · " + AYAR.kisaAd;
 }
@@ -628,7 +628,8 @@ function formAyikla(ham) {
     tarih: tm ? `${tm[3]}-${tm[2].padStart(2, "0")}-${tm[1].padStart(2, "0")}T${sm ? sm[1].padStart(2, "0") + ":" + sm[2] : "12:00"}` : "",
   };
 }
-const temizMetin = (m) => { const f = formAyikla(m); return f && f.mesaj ? f.mesaj : String(m || ""); };
+// Program çıktısı (form verisi) Vali Mesajı değildir: mesaj olarak gösterilmez
+const temizMetin = (m) => (formAyikla(m) ? "" : String(m || ""));
 function dosyaTahmin(ad, sonDegisim) {
   const base = ad.replace(/\.pdf$/i, ""), f = fold(base);
   let tur = "", il = AYAR.iller[0];
@@ -712,7 +713,7 @@ function sayfaKlasor() {
       if (e) { try { metin = (await (await e.al()).text()).trim(); } catch {} }
       const form = formAyikla(metin);
       if (form) {           // program çıktısı: metni temizle, numara/tarih/il bilgisini formdan al (dosya adından daha güvenilir)
-        metin = form.mesaj;
+        metin = "";   // form verisi Vali Mesajı değil; mesajı yükleyen önizlemede yapıştırır
         if (!g.tur) g.tur = form.deniz ? "deniz" : (form.il ? "il" : "");
         if (form.no && (g.tur === "il" || g.tur === "deniz")) g.no = form.no;
         if (form.il && g.tur === "il") g.il = form.il;
