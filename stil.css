@@ -375,3 +375,46 @@ body.kilitli .menu-kap, body.kilitli .alt-menu, body.kilitli .yetki { display: n
 .pdf-sayfalar canvas{background:#fff;max-width:none;box-shadow:0 2px 10px rgba(0,0,0,.4)}
 .pdf-bekle{color:#fff;padding:30px 20px;text-align:center}
 body.pdf-modu{overflow:hidden}
+
+/* ---------- Büyük yazı (Vali Mesajı) ---------- */
+body[data-yazi="1"] .metin{font-size:22px!important}
+body[data-yazi="2"] .metin{font-size:26px!important;line-height:1.6!important}
+body[data-yazi="3"] .metin{font-size:31px!important;line-height:1.55!important}
+.yazi-dugme{display:inline-flex;gap:8px;margin-left:auto}
+.yazi-dugme .dugme{min-width:52px;padding-left:12px;padding-right:12px}
+.onay-ozet-satir{background:var(--kart);border:1px solid var(--cizgi);border-radius:12px;padding:11px 14px;margin:8px 0 14px;font-size:15px}
+.tema{text-align:center;margin-top:8px}
+.tema button{background:none;border:0;color:inherit;opacity:.75;font:inherit;font-size:13px;cursor:pointer;text-decoration:underline}
+
+/* ---------- Koyu tema ---------- */
+html[data-tema="koyu"]{
+  color-scheme:dark;
+  --zemin:#0e1622; --kart:#172232; --cizgi:#2a3a4f; --yazi:#e4ebf3; --soluk:#95a6ba; --acik:#1b2d44;
+  --lacivert:#9cc4f0; --golge:0 1px 3px rgba(0,0,0,.4);
+}
+html[data-tema="koyu"] body{background:var(--zemin)}
+html[data-tema="koyu"] .ust,html[data-tema="koyu"] .alt-menu,html[data-tema="koyu"] .cip,html[data-tema="koyu"] .il-kutu,html[data-tema="koyu"] .gun-liste a,html[data-tema="koyu"] .tile,html[data-tema="koyu"] input,html[data-tema="koyu"] textarea,html[data-tema="koyu"] select,html[data-tema="koyu"] .d-tehlike{background:var(--kart);color:var(--yazi)}
+html[data-tema="koyu"] .d-ikinci{background:#233349;color:#dbe6f2}
+html[data-tema="koyu"] .d-ikinci:hover{background:#2c4160}
+html[data-tema="koyu"] .il-kutu b{background:#233349}
+html[data-tema="koyu"] .il-kutu.var{background:#2a2217;border-color:#6b4a1c}
+html[data-tema="koyu"] .il-kutu.deniz.var{background:#142a30;border-color:#1d5a66}
+html[data-tema="koyu"] .t-turuncu .rozet.tur,html[data-tema="koyu"] .t-deniz .rozet.tur,html[data-tema="koyu"] .t-mor .rozet.tur,html[data-tema="koyu"] .t-amber .rozet.tur,html[data-tema="koyu"] .t-mavi .rozet.tur{background:#233349}
+html[data-tema="koyu"] .rozet.onay,html[data-tema="koyu"] .onay-durum.tamam{background:#173826;color:#7fe0a5}
+html[data-tema="koyu"] .rozet.bekle,html[data-tema="koyu"] .onay-durum.bekle,html[data-tema="koyu"] .sayi{background:#3a2c14;color:#f0b560}
+html[data-tema="koyu"] .onay-ozet.var{background:#2a2217}
+html[data-tema="koyu"] .satir.tamam{background:#143023;border-color:#24543a}
+html[data-tema="koyu"] .satir.hatali{background:#3a1d1b;border-color:#6b3430}
+html[data-tema="koyu"] .metin{background:var(--zemin);color:var(--yazi)}
+html[data-tema="koyu"] .kbas .rozet.tur{background:#233349!important;color:#9cc4f0!important}
+html[data-tema="koyu"] .kullanici{color:#fff}
+html[data-tema="koyu"] .kullanici-web{color:var(--yazi)}
+html[data-tema="koyu"] .kullanici-web button{background:#233349;color:var(--yazi);border-color:var(--cizgi)}
+html[data-tema="koyu"] .menu a{color:var(--yazi)}
+@media (min-width:860px){ html[data-tema="koyu"] body{background:#0b121c} }
+html[data-tema="koyu"] .ust-mobil,html[data-tema="koyu"] .gunbaslik{background:linear-gradient(135deg,#0a3d72,#0d4f91);color:#fff}
+html[data-tema="koyu"] .d-ana,html[data-tema="koyu"] .cip.aktif,html[data-tema="koyu"] .gun-liste a.aktif{background:#1f5fae;border-color:#1f5fae;color:#fff}
+html[data-tema="koyu"] .d-ana:hover{background:#2a72c8}
+html[data-tema="koyu"] .menu-kap{background:rgba(23,34,50,.95);border-bottom:1px solid var(--cizgi)}
+html[data-tema="koyu"] .menu a.aktif{color:#9cc4f0}
+html[data-tema="koyu"] .mbaslik b,html[data-tema="koyu"] .mbaslik small{color:#fff}
