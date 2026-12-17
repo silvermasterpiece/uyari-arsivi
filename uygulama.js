@@ -188,7 +188,6 @@ async function verileriYukle(zorla) {
   document.getElementById("mkurum").textContent = AYAR.kisaAd;
   document.getElementById("fkurum").textContent = AYAR.kurumAdi;
   document.documentElement.dataset.surum = "29";   // görünmez sürüm işareti (yalnızca geliştirici için)
-  document.getElementById("fil").innerHTML = AYAR.iller.map((il) => `<a href="#/uyarilar/${encodeURIComponent(il)}">${esc(il)}</a>`).join("");
   document.title = AYAR.siteBasligi + " · " + AYAR.kisaAd;
 }
 const yenile = () => verileriYukle(true);
@@ -837,32 +836,16 @@ function varMi(r) {
   if (t.gunlukTek) return TUM.some((k) => k.tur === r.tur && k.gun === gun);
   return TUM.some((k) => k.tur === r.tur && k.tarih.slice(0, 16) === new Date(r.tarih + ":00+03:00").toISOString().slice(0, 16));
 }
-// Seçilen klasörün hatırlanması (yalnızca Chrome/Edge)
-const idb = {
-  ac: () => new Promise((ok, hata) => { const r = indexedDB.open("arsiv", 1); r.onupgradeneeded = () => r.result.createObjectStore("k"); r.onsuccess = () => ok(r.result); r.onerror = () => hata(r.error); }),
-  async al() { try { const d = await this.ac(); return await new Promise((ok) => { const q = d.transaction("k").objectStore("k").get("klasor"); q.onsuccess = () => ok(q.result); q.onerror = () => ok(null); }); } catch { return null; } },
-  async koy(v) { try { const d = await this.ac(); d.transaction("k", "readwrite").objectStore("k").put(v, "klasor"); } catch {} },
-};
-async function klasorGez(handle, yol = "", derinlik = 0, cikti = []) {
-  for await (const [ad, h] of handle.entries()) {
-    if (h.kind === "file") cikti.push({ ad, yol: yol + ad, al: () => h.getFile() });
-    else if (derinlik < 6 && !ad.startsWith(".") && !ad.startsWith("~")) await klasorGez(h, yol + ad + "/", derinlik + 1, cikti);
-  }
-  return cikti;
-}
-
-let KLASOR_SURUK = null;         // açık klasör sayfasının sürükle-bırak işleyicileri
+let KLASOR_D = null;             // yükleme listesi (sayfalar arası korunur)
+let KLASOR_SURUK = null;         // açık yükleme sayfasının sürükle-bırak işleyicileri
 [["dragenter", "enter"], ["dragover", "over"], ["dragleave", "leave"], ["drop", "drop"]].forEach(([ad, k]) => document.addEventListener(ad, (e) => { if (KLASOR_SURUK && (location.hash || "").startsWith("#/klasor")) KLASOR_SURUK[k](e); }));
-let KLASOR_TARA = null;          // açık klasör sayfasının "yeniden tara" işlevi (pencereye dönünce kendiliğinden çalışır)
-window.addEventListener("focus", () => { if (KLASOR_TARA && (location.hash || "").startsWith("#/klasor")) KLASOR_TARA(true); });
-
 // PDF'in ilk sayfasındaki yazıdan türü / numarayı / ili anlama (dosya adı yetmediğinde)
 async function pdfIcerik(dosya) {
   try {
     await pdfjsYukle();
     const pdf = await window.pdfjsLib.getDocument({ data: await dosya.arrayBuffer(), isEvalSupported: false }).promise;
     const sf = await pdf.getPage(1), tc = await sf.getTextContent();
-    return tc.items.map((x) => x.str).join(" ").replace(/\s+/g, " ").trim().slice(0, 2500);
+    return tc.items.map((x) => x.str).join(" ").replace(/\s+/g, " ").trim().slice(0, 8000);
   } catch { return ""; }
 }
 function icerikTahmin(yazi, g, ad) {
@@ -876,12 +859,12 @@ function icerikTahmin(yazi, g, ad) {
   // Tür: PDF'in kendi başlığı belirleyicidir ("DENİZ UYARISI"; il uyarılarında Kar Yağışı, Kuvvetli Rüzgar vb. yazar)
   let yTur = "";
   if (/olcum/.test(baslik)) yTur = "olcum";
-  else if (/deniz\s*uyari/.test(baslik) || /denizuyari/.test(baslik.replace(/\s+/g, ""))) yTur = "deniz";
+  else if (/deniz\s*uyari/.test(f)) yTur = "deniz";            // PDF metninde "DENİZ UYARISI" başlığı sayfanın sonunda gelebilir: tüm sayfa taranır
   else if (/omgi/.test(baslik)) yTur = "omgi";
   else if (/saatlik/.test(baslik)) yTur = "saatlik";
   else if (/sabah/.test(baslik)) yTur = "sabah";
   else if (/aksam/.test(baslik)) yTur = "aksam";
-  else if (/uyari/.test(baslik) && /(?:uyari\s*(?:no|numarasi)|gecerlilik|beklenen\s*hadise)/.test(bas)) yTur = "il";
+  else if (/uyari\s*(?:no|numarasi)/.test(bas) && /(?:gecerlilik|beklenen\s*hadise)/.test(bas)) yTur = "il";
   if (yTur && yTur !== g.tur && (!g.tur || (yTur === "deniz" && g.tur === "il"))) { g.tur = yTur; }   // dosya adındaki tür yalnızca "DENİZ UYARISI" başlığıyla değiştirilir
   if (g.tur !== eskiTur) { not.push("tür"); g.il = ""; if (g.tur !== "il" && g.tur !== "deniz") g.no = ""; }
   if (g.tur === "il" || g.tur === "deniz") {
@@ -921,29 +904,22 @@ function sayfaKlasor() {
   if (!genis()) return sayfaYukle();
   if (ROL !== "yukleyen") { location.hash = "#/"; return; }
   el().innerHTML = `<div class="klasor-ust">
-      <div><h2 style="margin:0">Yükle</h2><p class="klasor-alt" id="klasorAd">Uyarı klasörü seçilmedi</p></div>
+      <div><h2 style="margin:0">Yükle</h2></div>
       <div class="dugmeler" style="margin:0">
         <button class="dugme d-ana" id="tara">⚡ Yeni dosyaları bul</button>
-        <button class="dugme d-ikinci" id="klasorSec" style="display:none">📁 Klasör seç</button>
         <a class="dugme d-ikinci" href="#/yukle">📄 Tek dosya</a>
       </div></div>
     <div class="klasor-arac">
-      <div class="cipler" id="aralik"></div>
       <input type="search" id="kAra" class="arama" placeholder="Ara: dosya adı, il veya numara" autocomplete="off">
     </div>
-    <input type="file" id="klasorGiris" webkitdirectory multiple style="display:none">
-    <div class="suruk" id="suruk"><div>📥 Dosyaları veya klasörü buraya bırakın<small>PDF’lerin türü dosya adından ve gerekirse PDF içindeki başlıktan anlaşılır</small></div></div>
+    <input type="file" id="klasorGiris" accept=".pdf,.txt" multiple style="display:none">
+    <div class="suruk" id="suruk"><div>📥 Dosyaları veya klasörü buraya bırakın</div></div>
     <div class="durum" id="durum"></div>
     <div id="satirlar"></div>
-    <div class="suruk-alan" id="surukAlan"><div class="suruk-ikon">📥</div><b>Dosyaları ya da klasörü buraya sürükleyip bırakın</b><span>Türü dosya adından, gerekirse PDF içindeki başlıktan anlaşılır</span></div>`;
+    <div class="suruk-alan" id="surukAlan"><div class="suruk-ikon">📥</div><b>Dosyaları ya da klasörü buraya sürükleyip bırakın</b></div>`;
   const durum = document.getElementById("durum");
-  let satirlar = [], tumDosyalar = [], handle = null, kaynak = null, mesgul = false, sonTarama = 0, araMetin = "", eskiGoster = false, sinirsiz = false;
-
-  const ARALIKLAR = [[24, "Son 24 saat"], [72, "Son 3 gün"], [168, "Son 7 gün"], [0, "Tümü"]];
-  let aralik = +tercih("klasorAralik", "24");
-  const aralikCiz = () => { document.getElementById("aralik").innerHTML = ARALIKLAR.map(([h, ad]) => `<button type="button" class="cip ${h === aralik ? "aktif" : ""}" data-h="${h}">${ad}</button>`).join(""); };
-  aralikCiz();
-  document.getElementById("aralik").onclick = (e) => { const b = e.target.closest("[data-h]"); if (!b) return; aralik = +b.dataset.h; tercihYaz("klasorAralik", String(aralik)); aralikCiz(); if (tumDosyalar.length) hazirla(tumDosyalar); };
+  const D = (KLASOR_D ||= { satirlar: [], kaynak: [], gizli: new Set() });   // sayfa değişince kaybolmasın: kullanıcı silmedikçe liste durur
+  let mesgul = false, araMetin = "", eskiGoster = false;
   document.getElementById("kAra").oninput = (e) => { araMetin = fold(e.target.value.trim()); ciz(); };
 
   const onBaslik = (r) => {
@@ -953,17 +929,17 @@ function sayfaKlasor() {
     return `${T[r.tur].ad} · ${r.tarih ? r.tarih.slice(8, 10) + "." + r.tarih.slice(5, 7) + "." + r.tarih.slice(0, 4) : ""}`;
   };
   const hazirla = async (dosyalar) => {
-    tumDosyalar = dosyalar;
     const pdfler = dosyalar.filter((d) => /\.pdf$/i.test(d.ad));
     const txt = {};
     for (const d of dosyalar.filter((x) => /\.txt$/i.test(x.ad))) txt[fold(d.ad.replace(/\.txt$/i, ""))] = d;
-    const onceki = new Map(satirlar.map((r) => [r.yol + "|" + r.dosya.lastModified, r]));   // yazılanlar kaybolmasın
+    const onceki = new Map(D.satirlar.map((r) => [r.yol + "|" + r.dosya.lastModified, r]));   // yazılanlar kaybolmasın
     const yeniler = [];
-    let gizlenen = 0;
+    const goruldu = new Set();
     for (const d of pdfler) {
-      const dosya = await d.al();
-      if (aralik && !sinirsiz && Date.now() - dosya.lastModified > aralik * 3600e3) { gizlenen++; continue; }
-      const eski = onceki.get(d.yol + "|" + dosya.lastModified);
+      const dosya = await d.al(), anahtar = d.yol + "|" + dosya.lastModified;
+      if (D.gizli.has(anahtar) || goruldu.has(anahtar)) continue;     // kullanıcının listeden kaldırdıkları / aynı dosyanın ikinci kopyası
+      goruldu.add(anahtar);
+      const eski = onceki.get(anahtar);
       if (eski) { if (eski.durum !== "tamam") eski.zatenVar = varMi(eski); yeniler.push(eski); continue; }
       if (/valilik/.test(fold(d.ad))) continue;                      // Valilik Raporu dosyaları bu sitede yüklenmez
       const g = dosyaTahmin(d.ad, dosya.lastModified);
@@ -989,14 +965,14 @@ function sayfaKlasor() {
       r.sec = !r.zatenVar && ilTamam(r);
       yeniler.push(r);
     }
-    satirlar = yeniler.sort((a, b) => b.dosya.lastModified - a.dosya.lastModified);
-    durum.textContent = !pdfler.length ? "Bu klasörde PDF bulunamadı." : !satirlar.length ? `Seçili sürede yeni PDF yok${gizlenen ? ` (${gizlenen} eski dosya gizli; üstten "Tümü"nü seçebilirsiniz)` : ""}.` : "";
+    D.satirlar = yeniler.sort((a, b) => b.dosya.lastModified - a.dosya.lastModified);
+    durum.textContent = !pdfler.length ? "Seçilenler arasında PDF yok." : "";
     ciz();
   };
 
   const secenekTur = (v) => `<option value="">— tür seçin —</option>` + Object.entries(T).map(([k, t]) => `<option value="${k}" ${k === v ? "selected" : ""}>${t.ikon} ${esc(t.ad)}</option>`).join("");
   const satirHtml = (r) => {
-    const i = satirlar.indexOf(r), t = T[r.tur] || {}, bitti = r.durum === "tamam", hatali = r.durum.startsWith("Hata");
+    const i = D.satirlar.indexOf(r), t = T[r.tur] || {}, bitti = r.durum === "tamam", hatali = r.durum.startsWith("Hata");
     const altYol = r.yol && r.yol !== r.ad ? r.yol.slice(0, -r.ad.length) : "";
     return `<div class="satir ${bitti ? "tamam" : hatali ? "hatali" : ""} ${r.tur ? "" : "belirsiz"}" data-i="${i}">
       <div class="satir-ust">
@@ -1004,6 +980,7 @@ function sayfaKlasor() {
         <div class="satir-bas"><b>${t.ikon || "❔"} ${esc(r.ad.replace(/\.pdf$/i, ""))}</b><small>${esc(altYol)}${r.tur ? "→ " + esc(onBaslik(r)) + " · " : "Türü belirsiz · "}${kisaZaman(r.dosya.lastModified)}</small>${r.icerik && r.icerik.length ? `<small class="icerik-not">📄 PDF içeriğinden okundu: ${esc(r.icerik.join(", "))}</small>` : ""}</div>
         <span class="satir-durum">${bitti ? "✅ Yüklendi" : hatali ? esc(r.durum) : r.zatenVar ? "Zaten yüklü" : r.durum ? esc(r.durum) : ""}</span>
         ${bitti || r.zatenVar ? "" : `<button type="button" class="dugme d-ana kucuk" data-tek ${ilTamam(r) ? "" : "disabled"}>⬆️ Yükle</button>`}
+        ${bitti ? "" : `<button type="button" class="dugme d-ikinci kucuk" data-sil title="Listeden kaldır (dosya silinmez)">✕</button>`}
       </div>
       ${bitti ? "" : `<div class="satir-alanlar">
         <select data-a="tur">${secenekTur(r.tur)}</select>
@@ -1017,9 +994,9 @@ function sayfaKlasor() {
   const uyar = (r) => !araMetin || fold(`${r.ad} ${r.yol} ${onBaslik(r)}`).includes(araMetin);
   const ciz = () => {
     const kap = document.getElementById("satirlar");
-    document.getElementById("surukAlan").classList.toggle("az", satirlar.length > 0);
-    if (!satirlar.length) { kap.innerHTML = ""; return; }
-    const gorunen = satirlar.filter(uyar);
+    document.getElementById("surukAlan").classList.toggle("az", D.satirlar.length > 0);
+    if (!D.satirlar.length) { kap.innerHTML = ""; return; }
+    const gorunen = D.satirlar.filter(uyar);
     const yeni = gorunen.filter((r) => !r.zatenVar && r.durum !== "tamam"), biten = gorunen.filter((r) => r.durum === "tamam"), eski = gorunen.filter((r) => r.zatenVar && r.durum !== "tamam");
     const n = yeni.filter((r) => r.sec && ilTamam(r)).length;
     kap.innerHTML = `
@@ -1037,8 +1014,9 @@ function sayfaKlasor() {
   kapsayici.addEventListener("input", degis);
   kapsayici.addEventListener("click", async (e) => {
     const satir = e.target.closest(".satir"); if (!satir) return;
-    const r = satirlar[+satir.dataset.i];
+    const r = D.satirlar[+satir.dataset.i];
     if (e.target.closest("[data-tek]")) return yukle([r], true);
+    if (e.target.closest("[data-sil]")) { D.gizli.add(r.yol + "|" + r.dosya.lastModified); D.satirlar = D.satirlar.filter((x) => x !== r); ciz(); return; }
     if (e.target.closest("[data-yapistir]")) {
       try { r.metin = (await navigator.clipboard.readText()).trim(); satir.querySelector('[data-a="metin"]').value = r.metin; bildir(r.metin ? "Yapıştırıldı" : "Pano boş"); }
       catch { bildir("Panoya erişilemedi; kutuya tıklayıp Ctrl+V ile yapıştırın"); satir.querySelector('[data-a="metin"]').focus(); }
@@ -1047,7 +1025,7 @@ function sayfaKlasor() {
   function degis(e) {
     const a = e.target.dataset && e.target.dataset.a, satir = e.target.closest && e.target.closest(".satir");
     if (!a || !satir) return;
-    const r = satirlar[+satir.dataset.i];
+    const r = D.satirlar[+satir.dataset.i];
     if (a === "sec") { r.sec = e.target.checked; ciz(); return; }
     if (a === "tur") { r.tur = e.target.value; if (!MESAJLI.includes(r.tur)) r.metin = ""; if (T[r.tur] && T[r.tur].ilGerekli && !ilListe(r.tur).includes(r.il)) r.il = r.tur === "deniz" ? "" : AYAR.iller[0]; r.zatenVar = varMi(r); r.sec = ilTamam(r) && !r.zatenVar; ciz(); return; }
     r[a] = e.target.value;
@@ -1068,34 +1046,35 @@ function sayfaKlasor() {
     mesgul = true;
     let basarili = 0, hata = 0;
     for (const r of liste) {
-      const kutu = document.querySelector(`.satir[data-i="${satirlar.indexOf(r)}"] .satir-durum`);
+      const kutu = document.querySelector(`.satir[data-i="${D.satirlar.indexOf(r)}"] .satir-durum`);
       if (kutu) kutu.textContent = "Yükleniyor…";
       try { await kayitEkle({ tur: r.tur, il: r.il, no: r.no, tarih: new Date(r.tarih + ":00+03:00"), metin: r.metin, dosya: r.dosya }); r.durum = "tamam"; basarili++; }
       catch (e) { r.durum = "Hata: " + e.message; hata++; }
     }
     await yenile(); menuCiz();
-    satirlar.forEach((r) => { if (r.durum !== "tamam") r.zatenVar = varMi(r); });
+    D.satirlar.forEach((r) => { if (r.durum !== "tamam") r.zatenVar = varMi(r); });
     mesgul = false; ciz();
     bildir(`${basarili} dosya yüklendi${hata ? ", " + hata + " hata" : ""}`);
   }
 
-  // Klasör: seçilen klasör hatırlanır; izin varsa sayfa açılınca ve pencereye dönülünce kendiliğinden taranır
-  const adGoster = () => { document.getElementById("klasorAd").textContent = handle ? `📁 ${handle.name} · son tarama ${new Date(sonTarama).toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" })}` : kaynak ? "📁 Seçilen klasör" : "Uyarı klasörü seçilmedi"; };
-  const tara = async (sessiz) => {
-    if (mesgul) return;
-    if (sessiz && Date.now() - sonTarama < 4000) return;
-    if (!handle) { if (kaynak) return hazirla(kaynak); if (!sessiz) document.getElementById("klasorSec").click(); return; }
-    try {
-      let izin = await handle.queryPermission({ mode: "read" });
-      if (izin !== "granted" && !sessiz) izin = await handle.requestPermission({ mode: "read" });
-      if (izin !== "granted") return;
-      if (!sessiz) durum.textContent = "Klasör taranıyor…";
-      sonTarama = Date.now(); await hazirla(await klasorGez(handle)); adGoster();
-    } catch { if (!sessiz) durum.innerHTML = `<span class="hata">Klasöre erişilemedi. "Klasör seç" ile yeniden seçin.</span>`; }
+  // Dosyalar: "Yeni dosyaları bul" masaüstü penceresini açar; sürükle-bırak da aynı listeye ekler
+  const ekle = async (liste) => {
+    if (!liste.some((x) => /\.pdf$/i.test(x.ad))) { durum.innerHTML = `<span class="hata">Seçilenler arasında PDF yok.</span>`; return; }
+    D.kaynak = [...D.kaynak, ...liste];
+    durum.textContent = "Dosyalar okunuyor…"; await hazirla(D.kaynak);
   };
-  KLASOR_TARA = tara;
-  document.getElementById("tara").onclick = () => tara(false);
   const giris = document.getElementById("klasorGiris");
+  const dosyaSec = async () => {
+    if (mesgul) return;
+    if (window.showOpenFilePicker) {
+      try {
+        const hs = await showOpenFilePicker({ multiple: true, startIn: "desktop", id: "masaustu", types: [{ description: "Uyarı ve rapor dosyaları", accept: { "application/pdf": [".pdf"], "text/plain": [".txt"] } }] });
+        await ekle(hs.map((h) => ({ ad: h.name, yol: h.name, al: () => h.getFile() })));
+      } catch {}
+    } else giris.click();
+  };
+  document.getElementById("tara").onclick = dosyaSec;
+  giris.onchange = () => { const l = [...giris.files].map((f) => ({ ad: f.name, yol: f.name, al: async () => f })); giris.value = ""; ekle(l); };
   const bolge = document.getElementById("suruk");
   let sayac = 0;
   const dosyaVar = (e) => e.dataTransfer && [...(e.dataTransfer.types || [])].includes("Files");
@@ -1108,24 +1087,12 @@ function sayfaKlasor() {
       if (!dosyaVar(e)) return; e.preventDefault(); kapat();
       if (mesgul) return;
       durum.textContent = "Dosyalar okunuyor…";
-      const liste = await suruklenenler(e.dataTransfer);
-      if (!liste.some((x) => /\.pdf$/i.test(x.ad))) { durum.innerHTML = `<span class="hata">Bırakılanlar arasında PDF yok.</span>`; return; }
-      handle = null; sinirsiz = true; kaynak = liste; satirlar = [];
-      adGoster(); durum.textContent = "PDF içerikleri okunuyor…"; await hazirla(kaynak);
+      await ekle(await suruklenenler(e.dataTransfer));
     },
   };
-  giris.onchange = () => { sinirsiz = false; kaynak = [...giris.files].map((f) => ({ ad: f.name, yol: f.webkitRelativePath || f.name, al: async () => f })); adGoster(); hazirla(kaynak); };
-  document.getElementById("klasorSec").onclick = async () => {
-    if (window.showDirectoryPicker) {
-      try { handle = await showDirectoryPicker({ id: "uyari-klasoru", mode: "read" }); sinirsiz = false; idb.koy(handle); satirlar = []; await tara(false); } catch {}
-    } else giris.click();
-  };
-  idb.al().then((h) => {
-    if (!h || !h.queryPermission) { durum.textContent = "Dosyaları aşağıya sürükleyip bırakın ya da “Yeni dosyaları bul” ile uyarı klasörünü bir kez seçin."; return; }
-    handle = h; adGoster(); tara(true);
-  });
+  if (D.satirlar.length) { D.satirlar.forEach((r) => { if (r.durum !== "tamam") r.zatenVar = varMi(r); }); ciz(); }
+  else durum.textContent = "Dosyaları aşağıya bırakın ya da “Yeni dosyaları bul” ile masaüstünden seçin.";
 }
-
 
 /* ---------- Uygulama olarak yükleme + bildirim ---------- */
 let YUKLEME_ISTEGI = null;
