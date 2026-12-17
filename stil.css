@@ -511,3 +511,11 @@ body.kilitli .ust-mobil{padding-top:9px}
 .tercih-blok>span{font-weight:600;display:block;margin-bottom:6px}
 .tercih-not{margin:0 0 8px;font-size:14px;color:var(--soluk)}
 .tercih-blok .dugme.genis{margin-top:8px}
+
+.suruk{position:fixed;inset:0;z-index:300;display:none;align-items:center;justify-content:center;background:rgba(27,58,107,.78);color:#fff;font-size:22px;font-weight:600;text-align:center;border:4px dashed #fff;margin:12px;border-radius:20px;pointer-events:none}
+.suruk.acik{display:flex}
+.suruk small{display:block;margin-top:10px;font-size:14px;font-weight:400;opacity:.9}
+.suruk-ipucu{margin:-4px 0 12px;font-size:13.5px;color:var(--soluk)}
+.icerik-not{font-size:12.5px;color:var(--soluk)}
+.goz{color:var(--soluk)}
+.goz:hover{color:var(--ana,#1b3a6b)}
