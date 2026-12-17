@@ -45,10 +45,10 @@ const sirala = (l) => [...l].sort((a, b) => new Date(b.tarih) - new Date(a.tarih
 const tarihYaz = (iso) => new Date(iso).toLocaleString("tr-TR", { timeZone: "Europe/Istanbul", day: "2-digit", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" });
 const gunYaz = (g) => new Date(g + "T12:00:00+03:00").toLocaleDateString("tr-TR", { timeZone: "Europe/Istanbul", day: "numeric", month: "long", year: "numeric", weekday: "long" });
 
-function bildir(mesaj) {
+function bildir(mesaj, sure = 2400) {
   const b = document.getElementById("bildirim");
   b.textContent = mesaj; b.classList.add("gorun");
-  clearTimeout(bildir.z); bildir.z = setTimeout(() => b.classList.remove("gorun"), 2400);
+  clearTimeout(bildir.z); bildir.z = setTimeout(() => b.classList.remove("gorun"), sure);
 }
 
 // Tarayıcının kendi onay penceresi adres başlığı gösterdiği için uygulama içi onay kutusu
@@ -1222,6 +1222,51 @@ setInterval(() => {
   const ara = document.getElementById("ara");
   if (ana && !(ara && ara.value) && !document.hidden) yonlendir().catch(() => {});
 }, 60000);
+
+/* ---------- Yükleme hesabı (web): müdür onayları tamamlanınca ses + baloncuk ---------- */
+const TAMAM_ONAY = new Set(); let ONAY_ILK = true, SES_BAGLAM = null, ONAY_MESGUL = false;
+const sesHazirla = () => { try { SES_BAGLAM = SES_BAGLAM || new (window.AudioContext || window.webkitAudioContext)(); if (SES_BAGLAM.state === "suspended") SES_BAGLAM.resume(); } catch {} };
+["pointerdown", "keydown"].forEach((a) => document.addEventListener(a, sesHazirla, { once: true }));
+function onaySesi() {            // kısa, iki notalı zil sesi (ses dosyası gerekmez)
+  try {
+    sesHazirla(); const c = SES_BAGLAM; if (!c) return;
+    [[880, 0], [1318.5, 0.18]].forEach(([f, t0]) => {
+      const o = c.createOscillator(), g = c.createGain(), t = c.currentTime + t0;
+      o.type = "sine"; o.frequency.value = f; o.connect(g); g.connect(c.destination);
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.35, t + 0.03); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.6);
+      o.start(t); o.stop(t + 0.65);
+    });
+  } catch {}
+}
+async function bildirimAcikMi() {
+  try {
+    if (!("Notification" in window) || Notification.permission !== "granted") return false;
+    const reg = await navigator.serviceWorker.ready;
+    return !!(await reg.pushManager.getSubscription());
+  } catch { return false; }
+}
+async function onayKontrol() {
+  if (ROL !== "yukleyen" || !genis() || !OTURUM) { ONAY_ILK = true; return; }
+  if (ONAY_MESGUL) return; ONAY_MESGUL = true;
+  try {
+    const satirlar = await tumunuAl("onaylar", "kayit_id"), yon = yonListe();
+    if (!satirlar || !yon.length) return;
+    const m = {}; satirlar.forEach((o) => { (m[o.kayit_id] ||= new Set()).add(String(o.eposta).toLowerCase()); });
+    const tamam = new Set(Object.keys(m).filter((id) => yon.every((y) => m[id].has(y.eposta.toLowerCase()))));
+    const yeniler = [...tamam].filter((id) => !TAMAM_ONAY.has(id));
+    TAMAM_ONAY.clear(); tamam.forEach((id) => TAMAM_ONAY.add(id));
+    if (ONAY_ILK) { ONAY_ILK = false; return; }                 // ilk okuma yalnızca başlangıç durumudur
+    if (!yeniler.length) return;
+    await verileriYukle(true);                                    // listeler güncel kalsın (ekran yeniden çizilmez)
+    if (!(await bildirimAcikMi())) return;
+    const adlar = yeniler.map((id) => TUM.find((k) => k.id === id)).filter((k) => k && ONAYLI_TURLER.includes(k.tur)).map((k) => k.baslik);
+    if (!adlar.length) return;
+    onaySesi();
+    bildir(adlar.length === 1 ? `✅ ${adlar[0]} onaylandı` : `✅ ${adlar.length} uyarı onaylandı: ${adlar.join(", ")}`, 7000);
+  } catch {} finally { ONAY_MESGUL = false; }
+}
+setInterval(() => onayKontrol(), window.ONAY_ARALIK || 20000);
+setTimeout(() => onayKontrol(), 4000);
 sb.auth.onAuthStateChange((olay, oturum) => {
   if (olay === "INITIAL_SESSION") return;
   setTimeout(async () => {                      // olay içinde doğrudan Supabase çağrısı yapılmaz
