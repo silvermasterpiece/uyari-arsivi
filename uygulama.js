@@ -64,6 +64,23 @@ function onayBalonu(adlar) {
   adlar.forEach((a) => { const p = document.createElement("p"); p.textContent = a; l.appendChild(p); });
 }
 
+// Bırakılan görsellerden birini seçme kutusu (yoksa doğrudan bilgisayardan seçilir)
+function gorselKutusu(havuz) {
+  return new Promise((coz) => {
+    const k = document.createElement("div"); k.className = "onay-kutu-arka";
+    k.innerHTML = `<div class="onay-kutu" role="dialog" aria-modal="true"><h3>🖼️ X görseli seç</h3>
+      <div class="baloncuklar">${havuz.map((h, i) => `<button type="button" class="baloncuk secilir" data-g="${i}">🖼️ ${esc(h.ad)}</button>`).join("")}</div>
+      <div class="onay-kutu-dugme"><button type="button" class="dugme d-ikinci" data-h>Vazgeç</button><button type="button" class="dugme d-ana" data-d>📁 Bilgisayardan seç</button></div></div>`;
+    const bit = (v) => { document.removeEventListener("keydown", tus); k.remove(); coz(v); };
+    const tus = (e) => { if (e.key === "Escape") bit(null); };
+    k.querySelectorAll("[data-g]").forEach((b) => b.onclick = () => bit(havuz[+b.dataset.g]));
+    k.querySelector("[data-h]").onclick = () => bit(null);
+    k.querySelector("[data-d]").onclick = () => bit("dosya");
+    k.addEventListener("click", (e) => { if (e.target === k) bit(null); });
+    document.addEventListener("keydown", tus); document.body.appendChild(k);
+  });
+}
+
 // Tarayıcının kendi onay penceresi adres başlığı gösterdiği için uygulama içi onay kutusu
 function onayKutusu(mesaj, evet = "Tamam", hayir = "İptal", html = false) {
   return new Promise((coz) => {
@@ -161,10 +178,16 @@ async function pdfImza(k) {
   if (error || !data) throw new Error("PDF adresi alınamadı");
   return data.signedUrl;
 }
+async function gorselImza(k) {
+  const { data, error } = await sb.storage.from("pdf").createSignedUrl(k.jpeg_yol, 3600);
+  if (error || !data) throw new Error("Görsel adresi alınamadı");
+  return data.signedUrl;
+}
 const dosyaAdi = (k) => k.baslik.replace(/[^\p{L}\p{N} ._-]/gu, "").trim() + ".pdf";
 function hataMetni(e) {
   const m = (e && e.message) || String(e);
   if (e && (e.code === "23505" || /duplicate key/i.test(m))) return "Bu numarayla / bu güne ait kayıt zaten var.";
+  if (/jpeg_yol/.test(m)) return "Görsel sütunu eklenmemiş: Supabase'de 13-x-gorseli.sql dosyasını çalıştırın.";
   if (/row-level security|not authorized|permission denied|jwt/i.test(m)) return "Bu işlem için yetkiniz yok. Çıkış yapıp yeniden giriş yapın.";
   if (/Failed to fetch|NetworkError|Load failed/i.test(m)) return "Sunucuya ulaşılamadı. İnternet bağlantısını kontrol edin.";
   return m || "İşlem tamamlanamadı.";
@@ -240,7 +263,7 @@ async function kayitOnayla(id, onay) {
 }
 
 // Kayıt ekle: önce PDF depoya, sonra satır tabloya. Satır eklenemezse PDF geri silinir.
-async function kayitEkle({ tur, il, no, tarih, metin, dosya }) {
+async function kayitEkle({ tur, il, no, tarih, metin, dosya, gorsel }) {
   const t = T[tur];
   if (!t) throw new Error("Kayıt türü seçilmedi.");
   if (!dosya || (dosya.type && dosya.type !== "application/pdf" && !/\.pdf$/i.test(dosya.name))) throw new Error("Yalnızca PDF dosyası yüklenebilir.");
@@ -253,11 +276,21 @@ async function kayitEkle({ tur, il, no, tarih, metin, dosya }) {
     const m = tur === "il" ? TUM.find((k) => k.tur === "il" && k.no === no && k.gun.slice(0, 4) === gunAl(iso).slice(0, 4)) : null;
     throw new Error(m ? `${no} numaralı il uyarısı zaten var (${m.il}). İl uyarılarında numara tüm illerde tek sıradır.` : "Bu numarayla / bu güne ait kayıt zaten var.");
   }
+  if (gorsel && !GORSELLI.includes(tur)) gorsel = null;              // raporlarda görsel yok
+  if (gorsel && gorsel.size > 15 * 1024 * 1024) throw new Error("Görsel 15 MB'tan büyük olamaz.");
   const yol = `${crypto.randomUUID()}.pdf`;
   const y = await sb.storage.from("pdf").upload(yol, dosya, { contentType: "application/pdf", upsert: false });
   if (y.error) throw new Error(hataMetni(y.error));
-  const { data, error } = await sb.from("kayitlar").insert({ tur, il: t.ilGerekli ? il : null, no: t.noGerekli ? no : null, tarih: iso, metin: String(metin || "").trim(), pdf_yol: yol }).select().single();
-  if (error) { await sb.storage.from("pdf").remove([yol]); throw new Error(hataMetni(error)); }
+  let gyol = null;
+  if (gorsel) {
+    gyol = `${crypto.randomUUID()}${/\.png$/i.test(gorsel.name) ? ".png" : ".jpg"}`;
+    const g = await sb.storage.from("pdf").upload(gyol, gorsel, { contentType: gorsel.type || "image/jpeg", upsert: false });
+    if (g.error) { await sb.storage.from("pdf").remove([yol]); throw new Error(hataMetni(g.error)); }
+  }
+  const satir = { tur, il: t.ilGerekli ? il : null, no: t.noGerekli ? no : null, tarih: iso, metin: String(metin || "").trim(), pdf_yol: yol };
+  if (gyol) satir.jpeg_yol = gyol;                                   // sütun yoksa (SQL çalıştırılmadıysa) görselsiz yüklemeler yine çalışır
+  const { data, error } = await sb.from("kayitlar").insert(satir).select().single();
+  if (error) { await sb.storage.from("pdf").remove(gyol ? [yol, gyol] : [yol]); throw new Error(hataMetni(error)); }
   return data;
 }
 async function metinKaydet(id, metin) {      // yükleme ve müdür hesabı yalnızca metni düzeltebilir (sunucudaki işlev yetkiyi denetler)
@@ -268,7 +301,7 @@ async function kayitSil(k) {
   const { data, error } = await sb.from("kayitlar").delete().eq("id", k.id).select();
   if (error) throw new Error(hataMetni(error));
   if (!data.length) throw new Error("Bu işlem için yetkiniz yok. Çıkış yapıp yeniden giriş yapın.");
-  await sb.storage.from("pdf").remove([k.pdf_yol]);
+  await sb.storage.from("pdf").remove(k.jpeg_yol ? [k.pdf_yol, k.jpeg_yol] : [k.pdf_yol]);
 }
 
 /* ---------- Menüler ---------- */
@@ -355,6 +388,9 @@ function oge(k, o = {}) {
     </div>${ozet}${MESAJLI.includes(k.tur) ? `<span class="mesaj-chip" data-id="${k.id}" role="button">💬 Valilik Mesajı</span>` : ""}</a>`;
 }
 const MESAJLI = ["il", "deniz", "saatlik"];
+const GORSELLI = ["il", "deniz"];      // X (Twitter) görseli yalnızca uyarılarda olur, raporlarda yoktur
+const gorselAdi = (k) => k.baslik.replace(/[^\p{L}\p{N} ._-]/gu, "").trim() + (/\.png$/i.test(k.jpeg_yol || "") ? ".png" : ".jpg");
+const xMetni = (k) => k.baslik;
 let MESAJ_ACIK = null;
 // Liste satırına dokununca (telefonda) PDF doğrudan açılır; "Vali Mesajı" rozetine dokununca kayıt sayfası mesaj açık gelir
 document.addEventListener("click", async (ev) => {
@@ -500,13 +536,13 @@ async function sayfaKayit(id) {
         <div class="d-sol">
           <button class="dugme d-ana genis" id="mesajAc" ${genis() ? "hidden" : ""}>💬 ${t.metin === "Vali Mesajı" ? "Vali Mesajını Aç" : "Notu Aç"}</button>
           <div id="mesajKutu" ${genis() ? "" : "hidden"}>
+          <div class="metin-bas"><span class="metin-etiket">💬 ${esc(t.metin)}</span><span class="yazi-dugme"><button type="button" class="dugme d-ikinci" id="yaziK" aria-label="Yazıyı küçült">A−</button><button type="button" class="dugme d-ikinci" id="yaziB" aria-label="Yazıyı büyüt">A+</button></span></div>
           <div class="metin ${k.metin ? "" : "bosmetin"}" id="metin">${k.metin ? esc(k.metin) : "Bu kayıt için metin girilmemiş."}</div></div>
-          ${bolgeMuduruMu() && MESAJLI.includes(k.tur) ? `<div class="gonder-panel ${k.gonderim ? "tamam" : ""}"><span>${k.gonderim ? `📨 Valiliğe gönderildi · ${tarihYaz(k.gonderim.zaman)}` : "📨 Valiliğe gönderilmedi"}</span>${k.gonderim ? `<button class="dugme d-ikinci kucuk" id="gonderGeri">↩ Kaldır</button>` : `<button class="dugme d-ana kucuk gonder-dugme" id="gonderVer">📨 Gönderildi</button>`}</div>` : ""}
+          ${bolgeMuduruMu() && MESAJLI.includes(k.tur) ? `<div class="gonder-panel ${k.gonderim ? "tamam" : ""}"><span>${k.gonderim ? `📨 Valiliğe gönderildi · ${tarihYaz(k.gonderim.zaman)}` : "📨 Valiliğe gönderilmedi"}</span>${k.gonderim ? `<button class="dugme d-ikinci kucuk" id="gonderGeri">↩ Kaldır</button>` : `<button class="dugme d-ana kucuk gonder-dugme" id="gonderVer">📨 Gönderildi olarak işaretle</button>`}</div>` : ""}
           ${ONAYLI_TURLER.includes(k.tur) ? `<div class="onay-panel"><div class="onay-panel-bas">Müdür onayları <b>${onaySayisi(k)} / ${yonListe().length}</b></div>${onayHucreleri(k, true)}</div>` : ""}
           <div class="dugmeler" id="mesajBtn" ${genis() ? "" : "hidden"} style="margin-top:12px">
             ${k.metin ? `<button class="dugme d-ana" id="kopyalaMetin">📋 Metni Kopyala</button>` : ""}
             ${duzeltebilir ? `<button class="dugme d-ikinci" id="duzenle">✏️ Metni Düzelt</button>` : ""}
-            <span class="yazi-dugme"><button type="button" class="dugme d-ikinci" id="yaziK" aria-label="Yazıyı küçült">A−</button><button type="button" class="dugme d-ikinci" id="yaziB" aria-label="Yazıyı büyüt">A+</button></span>
           </div>
         </div>
         <div class="d-sag">
@@ -517,6 +553,12 @@ async function sayfaKayit(id) {
             <button class="dugme d-ikinci" id="paylas">📤 PDF'i Paylaş</button>
           </div>
           <iframe class="onizleme" id="onizleme" title="PDF önizleme"></iframe>
+          ${k.jpeg_yol ? `<h3 class="x-bas">X Görseli</h3>
+            <img class="x-gorsel" id="xGorsel" alt="${esc(k.baslik)} görseli" loading="lazy">
+            <div class="dugmeler">
+              <button class="dugme d-ana" id="xPaylas">𝕏 X'te Paylaş</button>
+              <button class="dugme d-ikinci" id="xIndir">⬇️ Görseli İndir</button>
+            </div>` : ""}
         </div>
       </div>
       ${yetkili ? `<button class="dugme d-tehlike genis" id="sil">Bu kaydı sil</button>` : ""}
@@ -562,6 +604,27 @@ async function sayfaKayit(id) {
       document.body.appendChild(a); a.click(); a.remove();
       bildir("Bu cihaz paylaşımı desteklemiyor, PDF indirildi");
     } else bildir("PDF alınamadı, tekrar deneyin");
+  };
+  let gdosya = null;                                        // X görseli: paylaşmak için önceden indirilir
+  const gorselHazir = !k.jpeg_yol ? Promise.resolve() : gorselImza(k).then((u) => fetch(u)).then((r) => { if (!r.ok) throw new Error("Görsel indirilemedi"); return r.blob(); }).then((b) => {
+    gdosya = new File([b], gorselAdi(k), { type: b.type || "image/jpeg" });
+    const g = document.getElementById("xGorsel"); if (g) g.src = URL.createObjectURL(b);
+  }).catch(() => { gorselImza(k).then((u) => { const g = document.getElementById("xGorsel"); if (g) g.src = u; }).catch(() => {}); });
+  { const g = document.getElementById("xGorsel"); if (g) g.onerror = () => { g.style.display = "none"; }; }   // görsel gelmezse boş kutu durmasın
+  const gorselIndir = () => { if (!gdosya) return bildir("Görsel alınamadı, tekrar deneyin"); const a = document.createElement("a"); a.href = URL.createObjectURL(gdosya); a.download = gdosya.name; document.body.appendChild(a); a.click(); a.remove(); };
+  const xInd = document.getElementById("xIndir");
+  if (xInd) xInd.onclick = async () => { await gorselHazir; gorselIndir(); };
+  const xPay = document.getElementById("xPaylas");
+  if (xPay) xPay.onclick = async () => {
+    await gorselHazir;
+    if (gdosya && navigator.canShare && navigator.canShare({ files: [gdosya] })) {     // telefon: paylaş listesinden X seçilir
+      try { await navigator.share({ files: [gdosya], title: k.baslik, text: xMetni(k) }); }
+      catch (e) { if (!e || e.name !== "AbortError") bildir("Görsel paylaşılamadı"); }
+      return;
+    }
+    gorselIndir();                                                                     // bilgisayar: görsel iner, X yazma penceresi açılır
+    window.open("https://x.com/intent/post?text=" + encodeURIComponent(xMetni(k)), "_blank", "noopener");
+    bildir("Görsel indirildi, X açıldı: görseli gönderiye ekleyin", 5000);
   };
   for (const [bid, deger] of [["gonderVer", true], ["gonderGeri", false]]) {
     const b = document.getElementById(bid);
@@ -675,8 +738,8 @@ function sayfaOnay() {
     ? uyarilar.filter(benOnayladim).sort((a, b) => new Date(b.onaylar[benimEposta()]) - new Date(a.onaylar[benimEposta()])).slice(0, 10)
     : sirala(uyarilar.filter(tamOnay)).slice(0, 10);
   const gonderHtml = (k) => !bolge ? "" : k.gonderim
-    ? `<span class="onay-durum tamam">📨 Gönderildi · ${kisaZaman(k.gonderim.zaman)}</span><button class="dugme d-ikinci gonder-geri" data-id="${k.id}">↩ Gönderildi işaretini kaldır</button>`
-    : `<button class="dugme d-ana gonder-dugme" data-id="${k.id}">📨 Gönderildi</button>`;
+    ? `<span class="onay-durum tamam">📨 Valiliğe gönderildi · ${kisaZaman(k.gonderim.zaman)}</span><button class="dugme d-ikinci gonder-geri" data-id="${k.id}">↩ Gönderildi işaretini kaldır</button>`
+    : `<button class="dugme d-ana gonder-dugme" data-id="${k.id}">📨 Valiliğe gönderdim, işaretle</button>`;
   const kart = (k) => `<div class="kart onay-kart"><a class="onay-baslik" href="#/kayit/${k.id}"><b>${esc(k.baslik)}</b><span class="zaman">${tarihYaz(k.tarih)}</span></a>
       ${k.metin ? `<p class="ozet">${esc(k.metin)}</p>` : ""}
       ${onayHucreleri(k, true)}
@@ -727,6 +790,7 @@ function sayfaYukle() {
       <label id="metinEtiket">Vali Mesajı</label>
       <textarea id="metin" rows="7" placeholder="Metni buraya yapıştırın (isteğe bağlı)"></textarea>
       <label>PDF dosyası</label><input type="file" id="pdf" accept="application/pdf" required>
+      <div id="gorselAlan"><label>X görseli (JPEG) — isteğe bağlı</label><input type="file" id="gorsel" accept="image/jpeg,image/png"></div>
       <button class="dugme d-ana genis" type="submit" id="gonder">Yükle</button>
       <button class="dugme d-ikinci genis" type="button" id="cikis">Çıkış yap</button>
       <div class="durum" id="durum"></div></form>`;
@@ -741,6 +805,7 @@ function sayfaYukle() {
     document.getElementById("metinEtiket").textContent = t.metin;
     const m = MESAJLI.includes(tur.value);   // raporlarda yalnızca PDF
     document.getElementById("metinEtiket").style.display = m ? "" : "none"; document.getElementById("metin").style.display = m ? "" : "none";
+    document.getElementById("gorselAlan").style.display = GORSELLI.includes(tur.value) ? "" : "none";   // görsel yalnızca uyarılarda
   };
   tur.onchange = guncelle; guncelle();
   document.getElementById("cikis").onclick = async () => { await sb.auth.signOut(); };
@@ -758,7 +823,8 @@ function sayfaYukle() {
     btn.disabled = true; durum.textContent = "Yükleniyor…";
     try {
       const k = await kayitEkle({ tur: tur.value, il: document.getElementById("il").value, no: document.getElementById("no").value,
-        tarih: new Date(document.getElementById("tarih").value + ":00+03:00"), metin: MESAJLI.includes(tur.value) ? document.getElementById("metin").value : "", dosya: document.getElementById("pdf").files[0] });
+        tarih: new Date(document.getElementById("tarih").value + ":00+03:00"), metin: MESAJLI.includes(tur.value) ? document.getElementById("metin").value : "", dosya: document.getElementById("pdf").files[0],
+        gorsel: GORSELLI.includes(tur.value) ? document.getElementById("gorsel").files[0] : null });
       await yenile(); location.hash = "#/kayit/" + k.id; bildir("Yüklendi");
     } catch (err) {
       durum.innerHTML = `<span class="hata">${esc(err.message)}</span>`; btn.disabled = false;
@@ -924,11 +990,12 @@ function sayfaKlasor() {
       <input type="search" id="kAra" class="arama" placeholder="Ara: dosya adı, il veya numara (Enter: masaüstünde ara)" autocomplete="off">
       <button type="button" class="dugme d-ikinci" id="masaAra">🖥️ Masaüstünde ara</button>
     </div>
-    <input type="file" id="klasorGiris" accept=".pdf,.txt" multiple style="display:none">
+    <input type="file" id="klasorGiris" accept=".pdf,.txt,.jpg,.jpeg,.png" multiple style="display:none">
+    <input type="file" id="gorselGiris" accept="image/jpeg,image/png" style="display:none">
     <div class="suruk" id="suruk"><div>📥 Dosyaları veya klasörü buraya bırakın</div></div>
     <div class="durum" id="durum"></div>
     <div id="satirlar"></div>
-    <div class="suruk-alan" id="surukAlan"><div class="suruk-ikon">📥</div><b>Dosyaları ya da klasörü buraya sürükleyip bırakın</b></div>`;
+    <div class="suruk-alan" id="surukAlan"><div class="suruk-ikon">📥</div><b>Dosyaları ya da klasörü buraya sürükleyip bırakın</b><small>PDF + X görseli (JPEG) + Vali Mesajı birlikte bırakılabilir</small></div>`;
   const durum = document.getElementById("durum");
   const D = (KLASOR_D ||= { satirlar: [], kaynak: [], gizli: new Set() });   // sayfa değişince kaybolmasın: kullanıcı silmedikçe liste durur
   let mesgul = false, araMetin = "", eskiGoster = false;
@@ -942,6 +1009,10 @@ function sayfaKlasor() {
   };
   const hazirla = async (dosyalar) => {
     const pdfler = dosyalar.filter((d) => /\.pdf$/i.test(d.ad));
+    const gorselListe = dosyalar.filter((d) => /\.(jpe?g|png)$/i.test(d.ad));
+    const gorsel = {};
+    for (const d of gorselListe) gorsel[fold(d.ad.replace(/\.(jpe?g|png)$/i, ""))] = d;
+    D.havuz = gorselListe;
     const txt = {};
     for (const d of dosyalar.filter((x) => /\.txt$/i.test(x.ad))) txt[fold(d.ad.replace(/\.txt$/i, ""))] = d;
     const onceki = new Map(D.satirlar.map((r) => [r.yol + "|" + r.dosya.lastModified, r]));   // yazılanlar kaybolmasın
@@ -952,7 +1023,12 @@ function sayfaKlasor() {
       if (D.gizli.has(anahtar) || goruldu.has(anahtar)) continue;     // kullanıcının listeden kaldırdıkları / aynı dosyanın ikinci kopyası
       goruldu.add(anahtar);
       const eski = onceki.get(anahtar);
-      if (eski) { if (eski.durum !== "tamam") eski.zatenVar = varMi(eski); yeniler.push(eski); continue; }
+      if (eski) {
+        if (eski.durum !== "tamam") eski.zatenVar = varMi(eski);
+        const yg = gorsel[fold(d.ad.replace(/\.pdf$/i, ""))];
+        if (!eski.gorsel && yg && eski.durum !== "tamam") { eski.gorsel = await yg.al(); eski.gorselAd = yg.ad; }   // sonradan bırakılan görsel
+        yeniler.push(eski); continue;
+      }
       if (/valilik/.test(fold(d.ad))) continue;                      // Valilik Raporu dosyaları bu sitede yüklenmez
       const g = dosyaTahmin(d.ad, dosya.lastModified);
       let metin = "";
@@ -973,12 +1049,18 @@ function sayfaKlasor() {
       if (!g.tur || g.tur === "il" || g.tur === "deniz" || g.tarihKaynak === "dosya tarihi") icerik = icerikTahmin(await pdfIcerik(dosya), g, d.ad);
       if (!MESAJLI.includes(g.tur)) metin = "";                       // raporlarda yalnızca PDF
       const r = { dosya, ad: d.ad, yol: d.yol, ...g, metin, durum: "", icerik };
+      const gd = gorsel[fold(d.ad.replace(/\.pdf$/i, ""))];           // aynı adlı JPEG: X görseli olarak eklenir
+      if (gd) { r.gorsel = await gd.al(); r.gorselAd = gd.ad; }
       r.zatenVar = varMi(r);
       r.sec = !r.zatenVar && ilTamam(r);
       yeniler.push(r);
     }
     D.satirlar = yeniler.sort((a, b) => b.dosya.lastModified - a.dosya.lastModified);
-    durum.textContent = !pdfler.length ? "Seçilenler arasında PDF yok." : "";
+    const bosluk = D.satirlar.filter((r) => GORSELLI.includes(r.tur) && !r.gorsel && r.durum !== "tamam" && !r.zatenVar);
+    const kalan = gorselListe.filter((g) => !D.satirlar.some((r) => r.gorselAd === g.ad));
+    if (kalan.length === 1 && bosluk.length === 1) { bosluk[0].gorsel = await kalan[0].al(); bosluk[0].gorselAd = kalan[0].ad; }   // adı tutmayan tek görsel, görselsiz tek uyarıya
+    durum.textContent = !pdfler.length ? (gorselListe.length ? "Görsel bırakıldı; eklemek için uyarının 🖼️ düğmesine basın." : "Seçilenler arasında PDF yok.")
+      : kalan.length > 1 ? `${kalan.length} görselin adı PDF'lerle eşleşmedi: ilgili uyarıda “🖼️ X görseli ekle”ye basıp seçin.` : "";
     ciz();
   };
 
@@ -1000,6 +1082,9 @@ function sayfaKlasor() {
         ${t.noGerekli ? `<input data-a="no" inputmode="numeric" placeholder="Uyarı no" value="${esc(r.no)}" maxlength="20">` : ""}
         <input type="datetime-local" data-a="tarih" value="${esc(r.tarih)}">
       </div>
+      ${GORSELLI.includes(r.tur) && !r.zatenVar ? `<div class="gorsel-alan">${r.gorsel
+        ? `<span class="gorsel-ad" title="${esc(r.gorselAd || "")}">🖼️ X görseli: ${esc(r.gorselAd || "")}</span><button type="button" class="dugme d-ikinci kucuk" data-gorsel-sil title="Görseli kaldır">✕</button>`
+        : `<button type="button" class="dugme d-ikinci kucuk" data-gorsel>🖼️ X görseli ekle</button><span class="kucuk-not">isteğe bağlı</span>`}</div>` : ""}
       ${MESAJLI.includes(r.tur) && !r.zatenVar ? `<div class="vm-alan"><div class="vm-bas"><label>💬 Vali Mesajı</label><button type="button" class="dugme d-ikinci kucuk" data-yapistir>📋 Valilik Mesajını yapıştır</button></div><textarea data-a="metin" rows="4" placeholder="WhatsApp’tan kopyaladığınız Vali Mesajı’nı buraya yapıştırın">${esc(r.metin)}</textarea></div>` : ""}`}
     </div>`;
   };
@@ -1028,6 +1113,8 @@ function sayfaKlasor() {
     const satir = e.target.closest(".satir"); if (!satir) return;
     const r = D.satirlar[+satir.dataset.i];
     if (e.target.closest("[data-tek]")) return yukle([r], true);
+    if (e.target.closest("[data-gorsel-sil]")) { r.gorsel = null; r.gorselAd = ""; ciz(); return; }
+    if (e.target.closest("[data-gorsel]")) return gorselSec(r);
     if (e.target.closest("[data-sil]")) { D.gizli.add(r.yol + "|" + r.dosya.lastModified); D.satirlar = D.satirlar.filter((x) => x !== r); ciz(); return; }
     if (e.target.closest("[data-yapistir]")) {
       try { r.metin = (await navigator.clipboard.readText()).trim(); satir.querySelector('[data-a="metin"]').value = r.metin; bildir(r.metin ? "Yapıştırıldı" : "Pano boş"); }
@@ -1050,7 +1137,7 @@ function sayfaKlasor() {
     if (sor || liste.some(bos)) {
       const n = liste.filter(bos).length;
       const html = `<p>${liste.length === 1 ? "Bu dosya" : `Bu ${liste.length} dosya`} yüklenecek ve bildirim gönderilecek. Onaylıyor musunuz?</p>
-        <div class="baloncuklar">${liste.map((r) => `<span class="baloncuk ${bos(r) ? "uyari" : ""}">${(T[r.tur] || {}).ikon || ""} ${esc(onBaslik(r))}${bos(r) ? " · ⚠️ Vali Mesajı boş" : ""}</span>`).join("")}</div>
+        <div class="baloncuklar">${liste.map((r) => `<span class="baloncuk ${bos(r) ? "uyari" : ""}">${(T[r.tur] || {}).ikon || ""} ${esc(onBaslik(r))}${bos(r) ? " · ⚠️ Vali Mesajı boş" : ""}${r.gorsel ? " · 🖼️" : GORSELLI.includes(r.tur) ? " · ⚠️ görselsiz" : ""}</span>`).join("")}</div>
         ${siraNotu(liste)}
         ${n ? `<p class="kucuk-not">⚠️ ${n === 1 ? "Bir uyarının" : n + " uyarının"} Vali Mesajı boş: bildirim metinsiz gider, mesajı sonradan “Metni Düzelt” ile ekleyebilirsiniz.</p>` : ""}`;
       if (!(await onayKutusu(html, "⬆️ Evet, yükle", "Vazgeç", true))) return;
@@ -1060,7 +1147,7 @@ function sayfaKlasor() {
     for (const r of liste) {
       const kutu = document.querySelector(`.satir[data-i="${D.satirlar.indexOf(r)}"] .satir-durum`);
       if (kutu) kutu.textContent = "Yükleniyor…";
-      try { await kayitEkle({ tur: r.tur, il: r.il, no: r.no, tarih: new Date(r.tarih + ":00+03:00"), metin: r.metin, dosya: r.dosya }); r.durum = "tamam"; basarili++; }
+      try { await kayitEkle({ tur: r.tur, il: r.il, no: r.no, tarih: new Date(r.tarih + ":00+03:00"), metin: r.metin, dosya: r.dosya, gorsel: r.gorsel }); r.durum = "tamam"; basarili++; }
       catch (e) { r.durum = "Hata: " + e.message; hata++; }
     }
     await yenile(); menuCiz();
@@ -1071,16 +1158,31 @@ function sayfaKlasor() {
 
   // Dosyalar: "Yeni dosyaları bul" masaüstü penceresini açar; sürükle-bırak da aynı listeye ekler
   const ekle = async (liste) => {
-    if (!liste.some((x) => /\.pdf$/i.test(x.ad))) { durum.innerHTML = `<span class="hata">Seçilenler arasında PDF yok.</span>`; return; }
+    if (!liste.some((x) => /\.(pdf|jpe?g|png)$/i.test(x.ad))) { durum.innerHTML = `<span class="hata">Seçilenler arasında PDF veya görsel yok.</span>`; return; }
     D.kaynak = [...D.kaynak, ...liste];
     durum.textContent = "Dosyalar okunuyor…"; await hazirla(D.kaynak);
   };
-  const giris = document.getElementById("klasorGiris");
+  const giris = document.getElementById("klasorGiris"), gGiris = document.getElementById("gorselGiris");
+  let gHedef = null;
+  gGiris.onchange = () => { const f = gGiris.files[0]; gGiris.value = ""; if (f && gHedef) { gHedef.gorsel = f; gHedef.gorselAd = f.name; ciz(); } };
+  const gorselSec = async (r) => {
+    gHedef = r;
+    const havuz = (D.havuz || []).filter((g) => !D.satirlar.some((x) => x.gorselAd === g.ad));
+    const secim = havuz.length ? await gorselKutusu(havuz) : "dosya";
+    if (!secim) return;
+    if (secim !== "dosya") { r.gorsel = await secim.al(); r.gorselAd = secim.ad; ciz(); return; }
+    if (window.showOpenFilePicker) {
+      try {
+        const [h] = await showOpenFilePicker({ multiple: false, startIn: "desktop", id: "masaustu", types: [{ description: "Görsel", accept: { "image/jpeg": [".jpg", ".jpeg"], "image/png": [".png"] } }] });
+        const f = await h.getFile(); r.gorsel = f; r.gorselAd = f.name; ciz();
+      } catch {}
+    } else gGiris.click();
+  };
   const dosyaSec = async () => {
     if (mesgul) return;
     if (window.showOpenFilePicker) {
       try {
-        const hs = await showOpenFilePicker({ multiple: true, startIn: "desktop", id: "masaustu", types: [{ description: "Uyarı ve rapor dosyaları", accept: { "application/pdf": [".pdf"], "text/plain": [".txt"] } }] });
+        const hs = await showOpenFilePicker({ multiple: true, startIn: "desktop", id: "masaustu", types: [{ description: "Uyarı ve rapor dosyaları", accept: { "application/pdf": [".pdf"], "text/plain": [".txt"], "image/jpeg": [".jpg", ".jpeg"], "image/png": [".png"] } }] });
         await ekle(hs.map((h) => ({ ad: h.name, yol: h.name, al: () => h.getFile() })));
       } catch {}
     } else giris.click();

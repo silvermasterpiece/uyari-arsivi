@@ -564,3 +564,15 @@ body.kilitli .ust-mobil{padding-top:9px}
 .onay-balon-liste p{margin:0 0 8px;font-size:19px;font-weight:700;line-height:1.35}
 .onay-balon .onay-kutu-dugme{justify-content:center;margin-top:14px}
 .onay-balon .onay-kutu-dugme .dugme{min-width:140px;font-size:17px;padding:12px 20px}
+
+/* X (Twitter) görseli */
+.x-bas{margin:18px 0 8px;font-size:15px;color:var(--lacivert);text-transform:uppercase;letter-spacing:.04em}
+.x-gorsel{display:block;width:100%;max-height:420px;object-fit:contain;background:var(--zemin);border:1px solid var(--cizgi);border-radius:12px;margin-bottom:10px}
+.gorsel-alan{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:10px;padding:10px 12px;background:var(--zemin);border:1px dashed var(--cizgi);border-radius:12px}
+.gorsel-ad{font-weight:700;font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:min(100%,460px)}
+.baloncuk.secilir{cursor:pointer;border-color:var(--lacivert)}
+/* Vali Mesajının üstünde başlık + A− A+ */
+.metin-bas{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 8px}
+.metin-etiket{font-weight:800;color:var(--lacivert);font-size:15px}
+.metin-bas .yazi-dugme{margin-left:0}
+.metin-bas .yazi-dugme .dugme{min-width:48px;padding:8px 12px}
