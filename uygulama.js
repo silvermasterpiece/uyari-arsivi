@@ -606,7 +606,7 @@ function sayfaGiris() {
   }
   el().innerHTML = `<h2>Giriş</h2><div class="kart dar">
     <p style="margin-top:0;color:var(--soluk);font-size:14px">Bu arşiv yalnızca kurum personeline açıktır. Kullanıcı adınız ve parolanızla giriş yapın.</p>
-    <label>Kullanıcı adı</label><input type="text" id="eposta" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="örn. ilhanbeyaz">
+    <label>Kullanıcı adı</label><input type="text" id="eposta" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="örn. samsunbolge">
     <label>Parola</label><input type="password" id="sifre" autocomplete="current-password">
     <button class="dugme d-ana genis" id="gir">Giriş</button><div class="durum" id="durum"></div></div>`;
   const gir = async () => {
