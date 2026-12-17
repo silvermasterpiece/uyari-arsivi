@@ -780,7 +780,7 @@ function sayfaYukle() {
   if (ROL !== "yukleyen") return sayfaGiris();
   const simdi = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16);
   el().innerHTML = `<h2>Yeni Kayıt Yükle</h2>
-    <a class="klasor-kisayol" href="#/klasor"><span>📥</span><div><b>Toplu Yükle</b><small>Birden çok uyarıyı (PDF, X görseli, mesaj) sürükleyip bırakın</small></div><i>›</i></a>
+    <a class="klasor-kisayol" href="#/klasor"><span>📁</span><div><b>Klasörden Yükle</b><small>Uyarı klasöründeki yeni PDF'leri otomatik bulur</small></div><i>›</i></a>
     <form class="kart dar" id="form">
       <label>Kayıt türü</label>
       <select id="tur">${Object.entries(T).map(([k, v]) => `<option value="${k}">${v.ikon} ${esc(v.ad)}</option>`).join("")}</select>
@@ -1009,6 +1009,8 @@ function sayfaKlasor() {
   el().innerHTML = `<div class="klasor-ust">
       <div><h2 style="margin:0">Yükle</h2></div>
       <div class="dugmeler" style="margin:0">
+        <button class="dugme d-ana" id="tara">⚡ Yeni dosyaları bul</button>
+        <button class="dugme d-ikinci" id="klSec" type="button" title="Taranacak klasörü değiştirir">📁 Klasörü değiştir</button>
         <a class="dugme d-ikinci" href="#/yukle">📄 Tek dosya</a>
       </div></div>
     <div class="klasor-arac">
@@ -1239,7 +1241,7 @@ function sayfaKlasor() {
     const sinir = Date.now() - 3 * 24 * 3600 * 1000, liste = [];
     const gez = async (dh, yol, derin) => {
       for await (const [ad, e] of dh.entries()) {
-        if (e.kind === "directory") { if (derin < 1 && !ad.startsWith(".")) await gez(e, yol + ad + "/", derin + 1); continue; }
+        if (e.kind === "directory") { if (derin < 2 && !ad.startsWith(".")) await gez(e, yol + ad + "/", derin + 1); continue; }
         if (!/\.(pdf|jpe?g|png|txt)$/i.test(ad)) continue;
         const f = await e.getFile(); if (f.lastModified < sinir) continue;       // yalnızca son 3 günün dosyaları
         liste.push({ ad, yol: yol + ad, al: async () => f });
@@ -1266,17 +1268,21 @@ function sayfaKlasor() {
     for (const h of hs) { const f = await h.getFile(); if (f.lastModified >= sinir) liste.push({ ad: h.name, yol: h.name, al: async () => f }); }   // çok dosya: yalnızca son 3 gün
     await ekle(liste, true);
   };
+  const KLASOR_IPUCU = "D:\\Ortak\\01- BTUM UYARILARI\\Meteoroloji Uygulaması";
   const klasorSec = async () => {
     if (mesgul) return;
     if (!window.showDirectoryPicker) return dosyaPenceresi();
     try {
-      const h = await showDirectoryPicker({ id: "uyari-klasoru", startIn: "desktop", mode: "read" });
+      durum.innerHTML = `İlk kullanımda açılan pencerede <b>${esc(KLASOR_IPUCU)}</b> klasörünü seçin; sonra tek tıkla taranır.`;
+      const h = await showDirectoryPicker({ id: "uyari-klasoru", mode: "read" });
       try { await idb((o) => o.put(h, "uyari")); } catch {}
       durum.textContent = "Klasör taranıyor…";
       await klasorTara(h);
     } catch (e) {
       if (e && e.name === "AbortError") { durum.textContent = ""; return; }
-      durum.innerHTML = `<span class="hata">Chrome bu klasörü vermedi (Masaüstü, Belgeler, İndirilenler klasörlerinin kendisi engelli). Masaüstündeki bir alt klasörü seçin ya da “Yeni dosyaları bul” ile dosyaları seçin.</span>`;
+      bildir("Chrome bu klasöre izin vermedi: dosyaları seçin", 6000);
+      durum.innerHTML = `<span class="hata">Chrome bu klasörü vermedi (Masaüstü, Belgeler, İndirilenler klasörlerinin kendisi ve disk kökleri engelli). Alt klasör seçin; şimdilik dosyaları seçebilirsiniz.</span>`;
+      return dosyaPenceresi();
     }
   };
   const dosyaSec = async () => {
@@ -1294,9 +1300,8 @@ function sayfaKlasor() {
         try { await idb((o) => o.delete("uyari")); } catch {}
       }
     }
-    return dosyaPenceresi();
+    return klasorSec();
   };
-  // "Yeni dosyaları bul" / "Klasör seç" düğmeleri şimdilik kaldırıldı (Chrome masaüstü klasörünü vermiyor); dosyaSec/klasorSec kodu ileride kullanılmak üzere duruyor
   const taraBtn = document.getElementById("tara"); if (taraBtn) taraBtn.onclick = dosyaSec;
   const klBtn = document.getElementById("klSec"); if (klBtn) klBtn.onclick = klasorSec;
   document.getElementById("kAra").onkeydown = (e) => { if (e.key === "Enter") e.preventDefault(); };
@@ -1317,7 +1322,7 @@ function sayfaKlasor() {
     },
   };
   if (D.satirlar.length) { D.satirlar.forEach((r) => { if (r.durum !== "tamam") r.zatenVar = varMi(r); }); ciz(); }
-  else { document.querySelector(".klasor-arac").style.display = "none"; durum.textContent = "Uyarı dosyalarını (PDF, X görseli, mesaj) aşağıdaki alana sürükleyip bırakın."; }
+  else { document.querySelector(".klasor-arac").style.display = "none"; durum.innerHTML = "Dosyaları aşağıya sürükleyip bırakın ya da <b>“Yeni dosyaları bul”</b>a tıklayın (ilk seferde uyarı klasörünü seçersiniz; sonra tek tıkla son 3 günün yeni dosyaları gelir)."; }
 }
 
 /* ---------- Uygulama olarak yükleme + bildirim ---------- */
