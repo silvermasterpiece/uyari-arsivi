@@ -542,3 +542,8 @@ body.kilitli .ust-mobil{padding-top:9px}
   .yapiskan .dugme{font-size:18px;padding:16px}
   .suruk-alan b{font-size:24px}
 }
+
+/* Telefonda "Valilik Mesajı" düğmesi: tam genişlik ve parmakla kolay basılır (yanlışlıkla PDF açılmasın) */
+@media(max-width:859px){
+  .mesaj-chip{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;box-sizing:border-box;min-height:52px;margin-top:14px;padding:12px 16px;font-size:17px;border-radius:14px;border:1.5px solid var(--lacivert);-webkit-tap-highlight-color:transparent}
+}

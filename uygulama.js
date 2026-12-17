@@ -339,7 +339,7 @@ function oge(k, o = {}) {
     <div class="sira">
       <div><b>${esc(k.baslik)}</b>${tarihGoster ? `<span class="zaman">${tarihYaz(k.tarih)}</span>` : ""}</div>
       <div class="rozetler">${yeni}${onayRozeti(k)}${gonderRozeti(k)}<span class="rozet tur">${esc(etiket)}</span></div>
-    </div>${ozet}${MESAJLI.includes(k.tur) ? `<span class="mesaj-chip" data-id="${k.id}">💬 Vali Mesajı</span>` : ""}</a>`;
+    </div>${ozet}${MESAJLI.includes(k.tur) ? `<span class="mesaj-chip" data-id="${k.id}" role="button">💬 Valilik Mesajı</span>` : ""}</a>`;
 }
 const MESAJLI = ["il", "deniz", "saatlik"];
 let MESAJ_ACIK = null;
@@ -986,7 +986,7 @@ function sayfaKlasor() {
         ${t.noGerekli ? `<input data-a="no" inputmode="numeric" placeholder="Uyarı no" value="${esc(r.no)}" maxlength="20">` : ""}
         <input type="datetime-local" data-a="tarih" value="${esc(r.tarih)}">
       </div>
-      ${MESAJLI.includes(r.tur) && !r.zatenVar ? `<div class="vm-alan"><div class="vm-bas"><label>💬 Vali Mesajı</label><button type="button" class="dugme d-ikinci kucuk" data-yapistir>📋 Panodan yapıştır</button></div><textarea data-a="metin" rows="4" placeholder="WhatsApp’tan kopyaladığınız Vali Mesajı’nı buraya yapıştırın">${esc(r.metin)}</textarea></div>` : ""}`}
+      ${MESAJLI.includes(r.tur) && !r.zatenVar ? `<div class="vm-alan"><div class="vm-bas"><label>💬 Vali Mesajı</label><button type="button" class="dugme d-ikinci kucuk" data-yapistir>📋 Valilik Mesajını yapıştır</button></div><textarea data-a="metin" rows="4" placeholder="WhatsApp’tan kopyaladığınız Vali Mesajı’nı buraya yapıştırın">${esc(r.metin)}</textarea></div>` : ""}`}
     </div>`;
   };
   const uyar = (r) => !araMetin || fold(`${r.ad} ${r.yol} ${onBaslik(r)}`).includes(araMetin);
