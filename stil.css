@@ -203,10 +203,8 @@ textarea{line-height:1.5;resize:vertical}
   .genis{margin-top:16px}
 
   /* İki sütun düzenleri */
-  .iki{display:grid;grid-template-columns:minmax(0,1fr) 410px;grid-template-areas:"sol sag" "son sag";gap:0 36px;align-items:start}
-  .iki .sol{grid-area:sol}.iki .sag{grid-area:sag}.iki .son{grid-area:son}
-  .iki .son h2{margin-top:40px}
-  .iki .son .liste{grid-template-columns:1fr}
+  .iki{display:grid;grid-template-columns:minmax(0,1fr) 410px;grid-template-areas:"sol sag";gap:0 36px;align-items:start}
+  .iki .sol{grid-area:sol}.iki .sag{grid-area:sag}
   .iki .sag .oge .ozet{display:none}
   .iki .sag{position:sticky;top:96px}
   .iki .sag h2:first-child{margin-top:0}
@@ -508,3 +506,8 @@ main{padding-left:max(14px,env(safe-area-inset-left));padding-right:max(14px,env
 /* giriş ekranında üst çubuk görünmese de saatin altına girmesin */
 body.kilitli{padding-top:env(safe-area-inset-top)}
 body.kilitli .ust-mobil{padding-top:9px}
+
+.tercih-blok{margin:14px 0 4px;padding-top:12px;border-top:1px solid var(--cizgi)}
+.tercih-blok>span{font-weight:600;display:block;margin-bottom:6px}
+.tercih-not{margin:0 0 8px;font-size:14px;color:var(--soluk)}
+.tercih-blok .dugme.genis{margin-top:8px}
