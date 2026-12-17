@@ -237,6 +237,10 @@ async function kayitEkle({ tur, il, no, tarih, metin, dosya }) {
   if (t.noGerekli && !no) throw new Error("Uyarı numarası gerekli.");
   if (t.ilGerekli && !ilListe(tur).includes(il)) throw new Error(tur === "deniz" ? "Deniz uyarısı için il seçilmedi (Kastamonu, Ordu, Samsun, Sinop)." : "İl seçilmedi.");
   const iso = new Date(tarih).toISOString();
+  if (t.noGerekli && varMi({ tur, il, no, tarih: iso.slice(0, 16) })) {
+    const m = tur === "il" ? TUM.find((k) => k.tur === "il" && k.no === no && k.gun.slice(0, 4) === gunAl(iso).slice(0, 4)) : null;
+    throw new Error(m ? `${no} numaralı il uyarısı zaten var (${m.il}). İl uyarılarında numara tüm illerde tek sıradır.` : "Bu numarayla / bu güne ait kayıt zaten var.");
+  }
   const yol = `${crypto.randomUUID()}.pdf`;
   const y = await sb.storage.from("pdf").upload(yol, dosya, { contentType: "application/pdf", upsert: false });
   if (y.error) throw new Error(hataMetni(y.error));
@@ -712,7 +716,7 @@ function sayfaYukle() {
       <label>Kayıt türü</label>
       <select id="tur">${Object.entries(T).map(([k, v]) => `<option value="${k}">${v.ikon} ${esc(v.ad)}</option>`).join("")}</select>
       <div id="ilAlan"><label>İl</label><select id="il">${AYAR.iller.map((i) => `<option>${esc(i)}</option>`).join("")}</select></div>
-      <div id="noAlan"><label>Uyarı numarası</label><input id="no" inputmode="numeric" placeholder="ör. 159" maxlength="20"></div>
+      <div id="noAlan"><label>Uyarı numarası</label><input id="no" inputmode="numeric" placeholder="ör. 159" maxlength="20"><small id="noIpucu" class="kucuk-not"></small></div>
       <label>Tarih ve saat</label><input type="datetime-local" id="tarih" value="${simdi}" required>
       <label id="metinEtiket">Vali Mesajı</label>
       <textarea id="metin" rows="7" placeholder="Metni buraya yapıştırın (isteğe bağlı)"></textarea>
@@ -725,7 +729,9 @@ function sayfaYukle() {
     const t = T[tur.value];
     document.getElementById("ilAlan").style.display = t.ilGerekli ? "" : "none";
     if (t.ilGerekli) { const s = document.getElementById("il"), eski = s.value; s.innerHTML = ilListe(tur.value).map((i) => `<option ${i === eski ? "selected" : ""}>${esc(i)}</option>`).join(""); }
+    document.getElementById("no").oninput = (e) => { delete e.target.dataset.oto; };
     document.getElementById("noAlan").style.display = t.noGerekli ? "" : "none";
+    { const ip = document.getElementById("noIpucu"), noK = document.getElementById("no"); if (tur.value === "il") { const y = new Date().getFullYear(), sn = sonIlNo(y); ip.textContent = sn ? `Sitedeki son il uyarısı: ${sn} → sıradaki: ${sn + 1}` : ""; if (sn && (!noK.value || noK.dataset.oto)) { noK.value = String(sn + 1); noK.dataset.oto = "1"; } } else { ip.textContent = ""; if (noK.dataset.oto) { noK.value = ""; delete noK.dataset.oto; } } }
     document.getElementById("metinEtiket").textContent = t.metin;
     const m = MESAJLI.includes(tur.value);   // raporlarda yalnızca PDF
     document.getElementById("metinEtiket").style.display = m ? "" : "none"; document.getElementById("metin").style.display = m ? "" : "none";
@@ -740,7 +746,8 @@ function sayfaYukle() {
       const ad = tur.value === "il" ? `${noD || "?"} Nolu ${ilD} Uyarısı` : tur.value === "deniz" ? `${noD || "?"} Nolu ${ilD} Deniz Uyarısı` : T[tur.value].ad;
       const bosMetin = MESAJLI.includes(tur.value) && !document.getElementById("metin").value.trim();
       const html = `<p>Bu kayıt yüklenecek ve bildirim gönderilecek. Onaylıyor musunuz?</p><div class="baloncuklar"><span class="baloncuk ${bosMetin ? "uyari" : ""}">${T[tur.value].ikon} ${esc(ad)}${bosMetin ? " · ⚠️ Vali Mesajı boş" : ""}</span></div>`;
-      if (!(await onayKutusu(html, "⬆️ Evet, yükle", "Vazgeç", true))) return;
+      const sn = siraNotu([{ tur: tur.value, no: noD, tarih: document.getElementById("tarih").value }]);
+      if (!(await onayKutusu(html + sn, "⬆️ Evet, yükle", "Vazgeç", true))) return;
     }
     btn.disabled = true; durum.textContent = "Yükleniyor…";
     try {
@@ -812,10 +819,24 @@ function dosyaTahmin(ad, sonDegisim) {
   const no = (tur === "il" || tur === "deniz") ? ((kalan.match(/\d+/) || [""])[0]) : "";
   return { tur, il, no, tarih: `${gun || son.gun}T${saat}`, tarihKaynak: gun ? "dosya adı" : "dosya tarihi" };
 }
+// İl uyarılarında numara tüm illerde tek bir sıradır (160'tan sonra hangi il olursa olsun 161)
+function sonIlNo(yil) { return TUM.reduce((m, k) => (k.tur === "il" && k.gun.slice(0, 4) === String(yil) && /^\d+$/.test(k.no) ? Math.max(m, +k.no) : m), 0); }
+function siraNotu(liste) {
+  const gruplar = {};
+  liste.filter((r) => r.tur === "il" && /^\d+$/.test(String(r.no).trim())).forEach((r) => { const y = r.tarih.slice(0, 4); (gruplar[y] = gruplar[y] || []).push(+String(r.no).trim()); });
+  const uyar = [];
+  for (const y of Object.keys(gruplar)) {
+    const son = sonIlNo(y), nolar = gruplar[y].sort((a, b) => a - b);
+    let beklenen = son + 1;
+    const sorunlu = nolar.some((n) => { const ok = n === beklenen; beklenen = n + 1; return !ok; });
+    if (sorunlu) uyar.push(`İl uyarılarında sitedeki son numara <b>${son}</b>, sıradaki <b>${son + 1}</b> olmalı. Yüklemek istediğiniz: <b>${nolar.join(", ")}</b>. Numarayı kontrol edin.`);
+  }
+  return uyar.length ? `<p class="kucuk-not">⚠️ ${uyar.join("<br>")}</p>` : "";
+}
 function varMi(r) {
   const t = T[r.tur]; if (!t) return false;
   const gun = r.tarih.slice(0, 10);
-  if (t.noGerekli) return TUM.some((k) => k.tur === r.tur && (k.il || "") === (t.ilGerekli ? r.il : "") && k.no === String(r.no).trim() && k.gun.slice(0, 4) === gun.slice(0, 4));
+  if (t.noGerekli) return TUM.some((k) => k.tur === r.tur && (r.tur === "il" || (k.il || "") === (t.ilGerekli ? r.il : "")) && k.no === String(r.no).trim() && k.gun.slice(0, 4) === gun.slice(0, 4));
   if (t.gunlukTek) return TUM.some((k) => k.tur === r.tur && k.gun === gun);
   return TUM.some((k) => k.tur === r.tur && k.tarih.slice(0, 16) === new Date(r.tarih + ":00+03:00").toISOString().slice(0, 16));
 }
@@ -975,6 +996,7 @@ function sayfaKlasor() {
       const n = liste.filter(bos).length;
       const html = `<p>${liste.length === 1 ? "Bu dosya" : `Bu ${liste.length} dosya`} yüklenecek ve bildirim gönderilecek. Onaylıyor musunuz?</p>
         <div class="baloncuklar">${liste.map((r) => `<span class="baloncuk ${bos(r) ? "uyari" : ""}">${(T[r.tur] || {}).ikon || ""} ${esc(onBaslik(r))}${bos(r) ? " · ⚠️ Vali Mesajı boş" : ""}</span>`).join("")}</div>
+        ${siraNotu(liste)}
         ${n ? `<p class="kucuk-not">⚠️ ${n === 1 ? "Bir uyarının" : n + " uyarının"} Vali Mesajı boş: bildirim metinsiz gider, mesajı sonradan “Metni Düzelt” ile ekleyebilirsiniz.</p>` : ""}`;
       if (!(await onayKutusu(html, "⬆️ Evet, yükle", "Vazgeç", true))) return;
     }
