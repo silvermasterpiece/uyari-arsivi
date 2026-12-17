@@ -908,7 +908,8 @@ function sayfaKlasor() {
         <a class="dugme d-ikinci" href="#/yukle">📄 Tek dosya</a>
       </div></div>
     <div class="klasor-arac">
-      <input type="search" id="kAra" class="arama" placeholder="Ara: dosya adı, il veya numara" autocomplete="off">
+      <input type="search" id="kAra" class="arama" placeholder="Ara: dosya adı, il veya numara (Enter: masaüstünde ara)" autocomplete="off">
+      <button type="button" class="dugme d-ikinci" id="masaAra">🖥️ Masaüstünde ara</button>
     </div>
     <input type="file" id="klasorGiris" accept=".pdf,.txt" multiple style="display:none">
     <div class="suruk" id="suruk"><div>📥 Dosyaları veya klasörü buraya bırakın</div></div>
@@ -1072,6 +1073,8 @@ function sayfaKlasor() {
     } else giris.click();
   };
   document.getElementById("tara").onclick = dosyaSec;
+  document.getElementById("masaAra").onclick = dosyaSec;                       // yazdığınız arama listeye eklenen dosyalara da uygulanır
+  document.getElementById("kAra").onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); dosyaSec(); } };
   giris.onchange = () => { const l = [...giris.files].map((f) => ({ ad: f.name, yol: f.name, al: async () => f })); giris.value = ""; ekle(l); };
   const bolge = document.getElementById("suruk");
   let sayac = 0;
