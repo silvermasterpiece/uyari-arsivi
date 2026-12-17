@@ -1,5 +1,5 @@
 /* Service worker: uygulama gibi yükleme + anlık bildirim */
-const SURUM = "v20";
+const SURUM = "v22";
 const ONBELLEK = "arsiv-" + SURUM;
 
 self.addEventListener("install", () => self.skipWaiting());
@@ -31,8 +31,8 @@ self.addEventListener("push", (e) => {
   const baslik = v.title || "Yeni uyarı / rapor";
   e.waitUntil(self.registration.showNotification(baslik, {
     body: v.body || "",
-    icon: "ikon-192.png",
-    badge: "ikon-192.png",
+    icon: "logo.png",
+    badge: "bildirim-rozet.png",
     tag: v.tag || undefined,        // aynı kayıt iki kez bildirilmesin
     data: { url: v.url || "./", pdf: v.pdf || "" },
     lang: "tr",

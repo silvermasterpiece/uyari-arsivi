@@ -179,7 +179,7 @@ async function verileriYukle(zorla) {
   TUM = hepsi.map((k) => ({ ...k, onaylar: ONAY[k.id] || {}, gonderim: GONDER[k.id] || null, yuklemeZamani: k.yukleme_zamani, il: k.il || "", no: k.no || "", metin: MESAJLI.includes(k.tur) ? temizMetin(k.metin) : "", baslik: baslikUret(k), gun: gunAl(k.tarih), saat: saatAl(k.tarih) }));
   sonCekim = Date.now();
   document.getElementById("mkurum").textContent = AYAR.kisaAd;
-  document.getElementById("fkurum").textContent = AYAR.kurumAdi + " · sürüm 24";
+  document.getElementById("fkurum").textContent = AYAR.kurumAdi + " · sürüm 26";
   document.getElementById("fil").innerHTML = AYAR.iller.map((il) => `<a href="#/uyarilar/${encodeURIComponent(il)}">${esc(il)}</a>`).join("");
   document.title = AYAR.siteBasligi + " · " + AYAR.kisaAd;
 }
