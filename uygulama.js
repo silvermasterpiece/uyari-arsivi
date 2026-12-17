@@ -262,8 +262,8 @@ async function kayitSil(k) {
 /* ---------- Menüler ---------- */
 const MENU = [
   { yol: "#/",          ad: "Bugün",         ikon: "🏠", kisa: "Bugün" },
-  { yol: "#/uyarilar",  ad: "İl Uyarıları",  ikon: "⚠️", kisa: "Uyarı" },
-  { yol: "#/deniz",     ad: "Deniz Uyarıları", ikon: "🌊", kisa: "Deniz" },
+  { yol: "#/uyarilar",  ad: "İl Uyarıları",  ikon: "⚠️", kisa: "Uyarı", mobilde: true },
+  { yol: "#/deniz",     ad: "Deniz Uyarıları", ikon: "🌊", kisa: "Deniz", mobilde: true },
   { yol: "#/raporlar",  ad: "Raporlar",      ikon: "📊", kisa: "Rapor" },
   { yol: "#/gun",       ad: "Arşiv",         ikon: "🗓️", kisa: "Arşiv" },
 ];
@@ -315,7 +315,7 @@ function gozEkle() {
 function menuCiz() {
   const k = "#/" + (location.hash.slice(2).split("/")[0] || "");
   document.getElementById("menu").innerHTML =
-    MENU.map((m) => `<a href="${m.yol}" class="${m.yol === k ? "aktif" : ""}">${m.ad}</a>`).join("") +
+    MENU.filter((m) => !m.mobilde).map((m) => `<a href="${m.yol}" class="${m.yol === k ? "aktif" : ""}">${m.ad}</a>`).join("") +   // web: il/deniz klasörleri yalnızca mobil alt menüde (Bugün ve Arşiv zaten var)
     (ROL === "mudur" || ROL === "yukleyen" ? `<a href="#/onay" class="${k === "#/onay" ? "aktif" : ""}">✅ Onay${TUM.filter(onayBekliyor).length ? ` (${TUM.filter(onayBekliyor).length})` : ""}</a>` : "") +
     (ROL === "yukleyen" ? `<a href="#/klasor" class="ykl ${k === "#/yukle" || k === "#/klasor" ? "aktif" : ""}">＋ Yükle</a>` : "") +
     kullaniciHtml("kullanici-web");
@@ -876,7 +876,7 @@ function icerikTahmin(yazi, g, ad) {
   // Tür: PDF'in kendi başlığı belirleyicidir ("DENİZ UYARISI"; il uyarılarında Kar Yağışı, Kuvvetli Rüzgar vb. yazar)
   let yTur = "";
   if (/olcum/.test(baslik)) yTur = "olcum";
-  else if (/deniz\s*uyari/.test(baslik)) yTur = "deniz";
+  else if (/deniz\s*uyari/.test(baslik) || /denizuyari/.test(baslik.replace(/\s+/g, ""))) yTur = "deniz";
   else if (/omgi/.test(baslik)) yTur = "omgi";
   else if (/saatlik/.test(baslik)) yTur = "saatlik";
   else if (/sabah/.test(baslik)) yTur = "sabah";
@@ -924,7 +924,7 @@ function sayfaKlasor() {
       <div><h2 style="margin:0">Yükle</h2><p class="klasor-alt" id="klasorAd">Uyarı klasörü seçilmedi</p></div>
       <div class="dugmeler" style="margin:0">
         <button class="dugme d-ana" id="tara">⚡ Yeni dosyaları bul</button>
-        <button class="dugme d-ikinci" id="klasorSec">📁 Klasör seç</button>
+        <button class="dugme d-ikinci" id="klasorSec" style="display:none">📁 Klasör seç</button>
         <a class="dugme d-ikinci" href="#/yukle">📄 Tek dosya</a>
       </div></div>
     <div class="klasor-arac">
@@ -1001,7 +1001,7 @@ function sayfaKlasor() {
     return `<div class="satir ${bitti ? "tamam" : hatali ? "hatali" : ""} ${r.tur ? "" : "belirsiz"}" data-i="${i}">
       <div class="satir-ust">
         ${bitti || r.zatenVar ? "" : `<label class="sec" title="Toplu yüklemeye dahil et"><input type="checkbox" data-a="sec" ${r.sec ? "checked" : ""}></label>`}
-        <div class="satir-bas"><b>${t.ikon || "❔"} ${esc(onBaslik(r))}</b><small>${esc(altYol)}${esc(r.ad)} · ${kisaZaman(r.dosya.lastModified)}</small>${r.icerik && r.icerik.length ? `<small class="icerik-not">📄 PDF içeriğinden okundu: ${esc(r.icerik.join(", "))}</small>` : ""}</div>
+        <div class="satir-bas"><b>${t.ikon || "❔"} ${esc(r.ad.replace(/\.pdf$/i, ""))}</b><small>${esc(altYol)}${r.tur ? "→ " + esc(onBaslik(r)) + " · " : "Türü belirsiz · "}${kisaZaman(r.dosya.lastModified)}</small>${r.icerik && r.icerik.length ? `<small class="icerik-not">📄 PDF içeriğinden okundu: ${esc(r.icerik.join(", "))}</small>` : ""}</div>
         <span class="satir-durum">${bitti ? "✅ Yüklendi" : hatali ? esc(r.durum) : r.zatenVar ? "Zaten yüklü" : r.durum ? esc(r.durum) : ""}</span>
         ${bitti || r.zatenVar ? "" : `<button type="button" class="dugme d-ana kucuk" data-tek ${ilTamam(r) ? "" : "disabled"}>⬆️ Yükle</button>`}
       </div>
@@ -1121,7 +1121,7 @@ function sayfaKlasor() {
     } else giris.click();
   };
   idb.al().then((h) => {
-    if (!h || !h.queryPermission) { durum.textContent = "Başlamak için uyarıların kaydedildiği klasörü seçin (bir kez seçmeniz yeterli)."; return; }
+    if (!h || !h.queryPermission) { durum.textContent = "Dosyaları aşağıya sürükleyip bırakın ya da “Yeni dosyaları bul” ile uyarı klasörünü bir kez seçin."; return; }
     handle = h; adGoster(); tara(true);
   });
 }
