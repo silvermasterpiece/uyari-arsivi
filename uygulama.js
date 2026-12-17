@@ -369,8 +369,6 @@ function sayfaBugun() {
   el().innerHTML = `
     <div class="ozet-seridi sadece-web">
       <div class="tile"><div class="ik">📅</div><div><b class="kucuk">${gunKisa}</b><span>Bugün</span></div></div>
-      <div class="tile"><div class="ik" style="background:#fdf0e2">⚠️</div><div><b>${uyarilar.length}</b><span>Bugünün uyarısı</span></div></div>
-      <div class="tile"><div class="ik" style="background:#e6effb">📊</div><div><b>${raporlar.length}</b><span>Bugünün raporu</span></div></div>
       <div class="tile"><div class="ik" style="background:#e8f6ee">🕐</div><div><b>${sonSaat}</b><span>Son yükleme</span></div></div>
     </div>
     <input class="arama" id="ara" type="search" placeholder="Ara: uyarı no, il veya metin…">
@@ -977,7 +975,7 @@ function sayfaKlasor() {
     return `<div class="satir ${bitti ? "tamam" : hatali ? "hatali" : ""} ${r.tur ? "" : "belirsiz"}" data-i="${i}">
       <div class="satir-ust">
         ${bitti || r.zatenVar ? "" : `<label class="sec" title="Toplu yüklemeye dahil et"><input type="checkbox" data-a="sec" ${r.sec ? "checked" : ""}></label>`}
-        <div class="satir-bas"><b>${t.ikon || "❔"} ${esc(r.ad.replace(/\.pdf$/i, ""))}</b><small>${esc(altYol)}${r.tur ? "→ " + esc(onBaslik(r)) + " · " : "Türü belirsiz · "}${kisaZaman(r.dosya.lastModified)}</small>${r.icerik && r.icerik.length ? `<small class="icerik-not">📄 PDF içeriğinden okundu: ${esc(r.icerik.join(", "))}</small>` : ""}</div>
+        <div class="satir-bas"><b>${t.ikon || "❔"} ${esc(r.ad.replace(/\.pdf$/i, ""))}</b></div>
         <span class="satir-durum">${bitti ? "✅ Yüklendi" : hatali ? esc(r.durum) : r.zatenVar ? "Zaten yüklü" : r.durum ? esc(r.durum) : ""}</span>
         ${bitti || r.zatenVar ? "" : `<button type="button" class="dugme d-ana kucuk" data-tek ${ilTamam(r) ? "" : "disabled"}>⬆️ Yükle</button>`}
         ${bitti ? "" : `<button type="button" class="dugme d-ikinci kucuk" data-sil title="Listeden kaldır (dosya silinmez)">✕</button>`}
