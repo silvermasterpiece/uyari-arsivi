@@ -367,9 +367,6 @@ function sayfaBugun() {
   const sonYuk = [...TUM].sort((a, b) => new Date(b.yuklemeZamani) - new Date(a.yuklemeZamani))[0];
   const sonSaat = sonYuk ? new Date(sonYuk.yuklemeZamani).toLocaleTimeString("tr-TR", { timeZone: "Europe/Istanbul", hour: "2-digit", minute: "2-digit" }) : "—";
   const gunKisa = new Date(AYAR.bugun + "T12:00:00+03:00").toLocaleDateString("tr-TR", { timeZone: "Europe/Istanbul", day: "numeric", month: "long", weekday: "long" });
-  const ilKutu = AYAR.iller.map((il) => { const n = uyarilar.filter((k) => k.tur === "il" && k.il === il).length;
-    return `<a class="il-kutu ${n ? "var" : ""}" href="#/uyarilar/${encodeURIComponent(il)}"><span>${esc(il)}</span><b>${n}</b></a>`; }).join("")
-    + `<a class="il-kutu deniz ${uyarilar.some((k) => k.tur === "deniz") ? "var" : ""}" href="#/deniz"><span>Deniz</span><b>${uyarilar.filter((k) => k.tur === "deniz").length}</b></a>`;
   el().innerHTML = `
     <div class="ozet-seridi sadece-web">
       <div class="tile"><div class="ik">📅</div><div><b class="kucuk">${gunKisa}</b><span>Bugün</span></div></div>
@@ -390,7 +387,6 @@ function sayfaBugun() {
         <aside class="sag">
           <h2>Bugünün Raporları <span class="say">${raporlar.length}</span></h2>
           ${raporlar.length ? listeHtml(raporlar) : `<p class="bos">Bugün için rapor yüklenmedi.</p>`}
-          <div class="sadece-web"><h2>İllere Göre</h2><div class="il-ozet">${ilKutu}</div></div>
         </aside>
       </div>
     </div>`;
@@ -866,30 +862,44 @@ async function pdfIcerik(dosya) {
     await pdfjsYukle();
     const pdf = await window.pdfjsLib.getDocument({ data: await dosya.arrayBuffer(), isEvalSupported: false }).promise;
     const sf = await pdf.getPage(1), tc = await sf.getTextContent();
-    return tc.items.map((x) => x.str).join(" ").replace(/\s+/g, " ").trim().slice(0, 1500);
+    return tc.items.map((x) => x.str).join(" ").replace(/\s+/g, " ").trim().slice(0, 2500);
   } catch { return ""; }
 }
 function icerikTahmin(yazi, g, ad) {
-  const f = fold(yazi).replace(/samsun\s*10\.?\s*(?:meteoroloji\s*)?(?:bolge\s*)?(?:mudurlugu)?/g, " "), bas = f.slice(0, 400), not = [];   // üst bilgideki "Samsun 10. Bölge Müdürlüğü" il sayılmaz
+  const not = [];
+  // Üst bilgideki kurum adı ("10. BÖLGE MÜDÜRLÜĞÜ - SAMSUN" / "Samsun 10. Bölge Müdürlüğü") il sayılmaz
+  const f = fold(yazi).replace(/10\.?\s*(?:meteoroloji\s*)?bolge\s*mudurlugu\s*[-–]?\s*samsun/g, " ").replace(/samsun\s*10\.?\s*(?:meteoroloji\s*)?(?:bolge\s*)?(?:mudurlugu)?/g, " ");
   if (!f) return not;
-  if (!g.tur) {
-    if (/olcum/.test(bas)) g.tur = "olcum";
-    else if (/deniz/.test(bas)) g.tur = "deniz";
-    else if (/omgi/.test(bas)) g.tur = "omgi";
-    else if (/saatlik/.test(bas)) g.tur = "saatlik";
-    else if (/sabah/.test(bas)) g.tur = "sabah";
-    else if (/aksam/.test(bas)) g.tur = "aksam";
-    else if (/uyari/.test(bas) && AYAR.iller.some((x) => bas.includes(fold(x)))) g.tur = "il";
-    if (g.tur) { not.push("tür"); if (g.tur === "deniz" || g.tur === "il") g.il = ""; }   // il, dosya adında olmadığı için içerikten aranır
-  }
+  const bas = f.slice(0, 900), baslik = f.slice(0, 450);
   const adIl = AYAR.iller.some((x) => fold(ad).includes(fold(x)));
+  const eskiTur = g.tur;
+  // Tür: PDF'in kendi başlığı belirleyicidir ("DENİZ UYARISI"; il uyarılarında Kar Yağışı, Kuvvetli Rüzgar vb. yazar)
+  let yTur = "";
+  if (/olcum/.test(baslik)) yTur = "olcum";
+  else if (/deniz\s*uyari/.test(baslik)) yTur = "deniz";
+  else if (/omgi/.test(baslik)) yTur = "omgi";
+  else if (/saatlik/.test(baslik)) yTur = "saatlik";
+  else if (/sabah/.test(baslik)) yTur = "sabah";
+  else if (/aksam/.test(baslik)) yTur = "aksam";
+  else if (/uyari/.test(baslik) && /(?:uyari\s*(?:no|numarasi)|gecerlilik|beklenen\s*hadise)/.test(bas)) yTur = "il";
+  if (yTur && yTur !== g.tur && (!g.tur || (yTur === "deniz" && g.tur === "il"))) { g.tur = yTur; }   // dosya adındaki tür yalnızca "DENİZ UYARISI" başlığıyla değiştirilir
+  if (g.tur !== eskiTur) { not.push("tür"); g.il = ""; if (g.tur !== "il" && g.tur !== "deniz") g.no = ""; }
   if (g.tur === "il" || g.tur === "deniz") {
-    if (!g.no) { const m = bas.match(/(\d{1,4})\s*(?:nolu|no\b)/) || bas.match(/uyari\s*(?:no|numarasi)?\s*[:.]?\s*(\d{1,4})/); if (m) { g.no = m[1]; not.push("numara"); } }
-    const ilBul = ilListe(g.tur).find((x) => bas.includes(fold(x)));
-    if (ilBul && !g.il) { g.il = ilBul; not.push("il"); }
-    else if (ilBul && g.tur === "il" && !adIl) { g.il = ilBul; not.push("il"); }
+    const m = bas.match(/uyari\s*(?:no|numarasi)\s*[:.]?\s*(\d{1,4})/) || bas.match(/(\d{1,4})\s*nolu/);
+    if (m && m[1] !== String(g.no)) { g.no = m[1]; not.push("numara"); }
+    // İl: önce "Genel Başlık" satırındaki parantez / il adı, yoksa metindeki ilk il adı
+    const gb = f.match(/genel\s*baslik\s*[:.]?\s*(.{0,160})/), liste = ilListe(g.tur);
+    const bul = (m2) => (m2 ? liste.find((x) => m2.includes(fold(x))) : null);
+    const ilBul = bul(gb && gb[1]) || liste.find((x) => bas.includes(fold(x)));
+    if (ilBul && ilBul !== g.il && (!g.il || !adIl || g.tur !== eskiTur)) { g.il = ilBul; not.push("il"); }
   }
-  if (g.tarihKaynak === "dosya tarihi") { const m = bas.match(/(\d{1,2})[.\/](\d{1,2})[.\/](20\d{2})/); if (m && +m[2] <= 12 && +m[1] <= 31) { g.tarih = `${m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}T${g.tarih.slice(11)}`; g.tarihKaynak = "PDF içeriği"; not.push("tarih"); } }
+  if (g.tarihKaynak === "dosya tarihi") {
+    const m = bas.match(/tarih\s*[:.]?\s*(\d{1,2})[.\/](\d{1,2})[.\/](20\d{2})/) || bas.match(/(\d{1,2})[.\/](\d{1,2})[.\/](20\d{2})/);
+    if (m && +m[2] <= 12 && +m[1] <= 31) {
+      const sm = bas.match(/saat\s*[:.]?\s*(\d{1,2})[:.](\d{2})/);
+      g.tarih = `${m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}T${sm ? sm[1].padStart(2, "0") + ":" + sm[2] : g.tarih.slice(11)}`; g.tarihKaynak = "PDF içeriği"; not.push("tarih");
+    }
+  }
   return not;
 }
 // Sürüklenen dosya ve klasörleri düz listeye çevirir
@@ -917,7 +927,6 @@ function sayfaKlasor() {
         <button class="dugme d-ikinci" id="klasorSec">📁 Klasör seç</button>
         <a class="dugme d-ikinci" href="#/yukle">📄 Tek dosya</a>
       </div></div>
-    <p class="suruk-ipucu">💡 Dosyaları ya da klasörü bu sayfaya sürükleyip bırakabilirsiniz.</p>
     <div class="klasor-arac">
       <div class="cipler" id="aralik"></div>
       <input type="search" id="kAra" class="arama" placeholder="Ara: dosya adı, il veya numara" autocomplete="off">
@@ -925,7 +934,8 @@ function sayfaKlasor() {
     <input type="file" id="klasorGiris" webkitdirectory multiple style="display:none">
     <div class="suruk" id="suruk"><div>📥 Dosyaları veya klasörü buraya bırakın<small>PDF’lerin türü dosya adından ve gerekirse PDF içindeki başlıktan anlaşılır</small></div></div>
     <div class="durum" id="durum"></div>
-    <div id="satirlar"></div>`;
+    <div id="satirlar"></div>
+    <div class="suruk-alan" id="surukAlan"><div class="suruk-ikon">📥</div><b>Dosyaları ya da klasörü buraya sürükleyip bırakın</b><span>Türü dosya adından, gerekirse PDF içindeki başlıktan anlaşılır</span></div>`;
   const durum = document.getElementById("durum");
   let satirlar = [], tumDosyalar = [], handle = null, kaynak = null, mesgul = false, sonTarama = 0, araMetin = "", eskiGoster = false, sinirsiz = false;
 
@@ -972,7 +982,7 @@ function sayfaKlasor() {
         if (form.tarih) { g.tarih = form.tarih; g.tarihKaynak = "form"; }
       }
       let icerik = [];
-      if (!g.tur || ((g.tur === "il" || g.tur === "deniz") && (!g.no || (g.tur === "deniz" && !g.il))) || g.tarihKaynak === "dosya tarihi") icerik = icerikTahmin(await pdfIcerik(dosya), g, d.ad);
+      if (!g.tur || g.tur === "il" || g.tur === "deniz" || g.tarihKaynak === "dosya tarihi") icerik = icerikTahmin(await pdfIcerik(dosya), g, d.ad);
       if (!MESAJLI.includes(g.tur)) metin = "";                       // raporlarda yalnızca PDF
       const r = { dosya, ad: d.ad, yol: d.yol, ...g, metin, durum: "", icerik };
       r.zatenVar = varMi(r);
@@ -1007,6 +1017,7 @@ function sayfaKlasor() {
   const uyar = (r) => !araMetin || fold(`${r.ad} ${r.yol} ${onBaslik(r)}`).includes(araMetin);
   const ciz = () => {
     const kap = document.getElementById("satirlar");
+    document.getElementById("surukAlan").classList.toggle("az", satirlar.length > 0);
     if (!satirlar.length) { kap.innerHTML = ""; return; }
     const gorunen = satirlar.filter(uyar);
     const yeni = gorunen.filter((r) => !r.zatenVar && r.durum !== "tamam"), biten = gorunen.filter((r) => r.durum === "tamam"), eski = gorunen.filter((r) => r.zatenVar && r.durum !== "tamam");

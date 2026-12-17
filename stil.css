@@ -519,3 +519,10 @@ body.kilitli .ust-mobil{padding-top:9px}
 .icerik-not{font-size:12.5px;color:var(--soluk)}
 .goz{color:var(--soluk)}
 .goz:hover{color:var(--ana,#1b3a6b)}
+.suruk-alan{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;text-align:center;margin:18px 0 8px;min-height:38vh;border:2px dashed var(--cizgi,#c5d0e0);border-radius:18px;color:var(--soluk);padding:24px}
+.suruk-alan b{font-size:22px;color:var(--yazi,inherit)}
+.suruk-alan span{font-size:15px}
+.suruk-ikon{font-size:54px;line-height:1}
+.suruk-alan.az{min-height:0;padding:14px;margin-top:14px}
+.suruk-alan.az .suruk-ikon{display:none}
+.suruk-alan.az b{font-size:16px}
