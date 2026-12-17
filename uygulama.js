@@ -51,6 +51,19 @@ function bildir(mesaj, sure = 2400) {
   clearTimeout(bildir.z); bildir.z = setTimeout(() => b.classList.remove("gorun"), sure);
 }
 
+// Ortada çıkan "onaylandı" balonu: kendiliğinden kapanmaz, yalnızca Tamam ile kapanır
+function onayBalonu(adlar) {
+  let k = document.getElementById("onayBalon");
+  if (!k) {
+    k = document.createElement("div"); k.id = "onayBalon"; k.className = "onay-kutu-arka";
+    k.innerHTML = `<div class="onay-kutu onay-balon" role="alertdialog" aria-modal="true"><div class="onay-balon-ikon">✅</div><h3>Uyarı onaylandı</h3><div class="onay-balon-liste"></div><div class="onay-kutu-dugme"><button type="button" class="dugme d-ana" data-e>Tamam</button></div></div>`;
+    k.querySelector("[data-e]").onclick = () => k.remove();
+    document.body.appendChild(k); k.querySelector("[data-e]").focus();
+  }
+  const l = k.querySelector(".onay-balon-liste");
+  adlar.forEach((a) => { const p = document.createElement("p"); p.textContent = a; l.appendChild(p); });
+}
+
 // Tarayıcının kendi onay penceresi adres başlığı gösterdiği için uygulama içi onay kutusu
 function onayKutusu(mesaj, evet = "Tamam", hayir = "İptal", html = false) {
   return new Promise((coz) => {
@@ -1230,7 +1243,7 @@ async function onayKontrol() {
     const adlar = yeniler.map((id) => TUM.find((k) => k.id === id)).filter((k) => k && ONAYLI_TURLER.includes(k.tur)).map((k) => k.baslik);
     if (!adlar.length) return;
     onaySesi();
-    bildir(adlar.length === 1 ? `✅ ${adlar[0]} onaylandı` : `✅ ${adlar.length} uyarı onaylandı: ${adlar.join(", ")}`, 7000);
+    onayBalonu(adlar);
   } catch {} finally { ONAY_MESGUL = false; }
 }
 setInterval(() => onayKontrol(), window.ONAY_ARALIK || 20000);

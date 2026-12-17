@@ -555,3 +555,12 @@ body.kilitli .ust-mobil{padding-top:9px}
   #onayKart{margin:-24px 0 14px;position:relative;z-index:3;padding:14px 20px}
   #onayKart + .ozet-seridi,.onay-ozet + .ozet-seridi{margin-top:0}
 }
+/* Web: üst menüde gereksiz dikey kaydırma çubuğu çıkmasın (taşma = buton gölgesi) */
+@media(min-width:860px){ .menu{overflow:visible} }
+
+/* Ortadaki "onaylandı" balonu */
+.onay-balon{text-align:center;max-width:460px}
+.onay-balon-ikon{font-size:44px;line-height:1;margin-bottom:6px}
+.onay-balon-liste p{margin:0 0 8px;font-size:19px;font-weight:700;line-height:1.35}
+.onay-balon .onay-kutu-dugme{justify-content:center;margin-top:14px}
+.onay-balon .onay-kutu-dugme .dugme{min-width:140px;font-size:17px;padding:12px 20px}
