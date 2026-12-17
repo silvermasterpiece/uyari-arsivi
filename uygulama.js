@@ -780,7 +780,7 @@ function sayfaYukle() {
   if (ROL !== "yukleyen") return sayfaGiris();
   const simdi = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16);
   el().innerHTML = `<h2>Yeni Kayıt Yükle</h2>
-    <a class="klasor-kisayol" href="#/klasor"><span>📁</span><div><b>Klasörden Yükle</b><small>Uyarı klasöründeki yeni PDF'leri otomatik bulur</small></div><i>›</i></a>
+    <a class="klasor-kisayol" href="#/klasor"><span>📥</span><div><b>Toplu Yükle</b><small>Birden çok uyarıyı (PDF, X görseli, mesaj) sürükleyip bırakın</small></div><i>›</i></a>
     <form class="kart dar" id="form">
       <label>Kayıt türü</label>
       <select id="tur">${Object.entries(T).map(([k, v]) => `<option value="${k}">${v.ikon} ${esc(v.ad)}</option>`).join("")}</select>
