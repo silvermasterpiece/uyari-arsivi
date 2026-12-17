@@ -1009,7 +1009,6 @@ function sayfaKlasor() {
   el().innerHTML = `<div class="klasor-ust">
       <div><h2 style="margin:0">Yükle</h2></div>
       <div class="dugmeler" style="margin:0">
-        <button class="dugme d-ana" id="tara">⚡ Yeni dosyaları bul</button>
         <a class="dugme d-ikinci" href="#/yukle">📄 Tek dosya</a>
       </div></div>
     <div class="klasor-arac">
@@ -1131,6 +1130,7 @@ function sayfaKlasor() {
   const ciz = () => {
     const kap = document.getElementById("satirlar");
     document.getElementById("surukAlan").classList.toggle("az", D.satirlar.length > 0);
+    document.querySelector(".klasor-arac").style.display = D.satirlar.length ? "" : "none";
     if (!D.satirlar.length) { kap.innerHTML = ""; return; }
     const gorunen = D.satirlar.filter(uyar);
     const yeni = gorunen.filter((r) => !r.zatenVar && r.durum !== "tamam"), biten = gorunen.filter((r) => r.durum === "tamam"), eski = gorunen.filter((r) => r.zatenVar && r.durum !== "tamam");
@@ -1252,38 +1252,53 @@ function sayfaKlasor() {
     const kd = document.getElementById("klDegistir");
     if (kd) kd.onclick = async (ev) => { ev.preventDefault(); try { await idb((o) => o.delete("uyari")); } catch {} dosyaSec(); };
   };
+  const SINIR_GUN = 3;
+  // Masaüstü gibi Chrome'un klasör olarak vermediği yerler için: dosya penceresinde hepsini (Ctrl+A) seçmek yeter
+  const dosyaPenceresi = async () => {
+    if (!window.showOpenFilePicker) { giris.click(); return; }
+    let hs;
+    try {
+      hs = await showOpenFilePicker({ multiple: true, startIn: "desktop", id: "masaustu", types: [{ description: "Uyarı ve rapor dosyaları", accept: { "application/pdf": [".pdf"], "text/plain": [".txt"], "image/jpeg": [".jpg", ".jpeg"], "image/png": [".png"] } }] });
+    } catch { return; }
+    if (hs.length < 6) { await ekle(hs.map((h) => ({ ad: h.name, yol: h.name, al: () => h.getFile() }))); return; }   // az dosya: elle seçim, hepsi alınır
+    durum.textContent = "Dosyalar taranıyor…";
+    const sinir = Date.now() - SINIR_GUN * 24 * 3600 * 1000, liste = [];
+    for (const h of hs) { const f = await h.getFile(); if (f.lastModified >= sinir) liste.push({ ad: h.name, yol: h.name, al: async () => f }); }   // çok dosya: yalnızca son 3 gün
+    await ekle(liste, true);
+  };
+  const klasorSec = async () => {
+    if (mesgul) return;
+    if (!window.showDirectoryPicker) return dosyaPenceresi();
+    try {
+      const h = await showDirectoryPicker({ id: "uyari-klasoru", startIn: "desktop", mode: "read" });
+      try { await idb((o) => o.put(h, "uyari")); } catch {}
+      durum.textContent = "Klasör taranıyor…";
+      await klasorTara(h);
+    } catch (e) {
+      if (e && e.name === "AbortError") { durum.textContent = ""; return; }
+      durum.innerHTML = `<span class="hata">Chrome bu klasörü vermedi (Masaüstü, Belgeler, İndirilenler klasörlerinin kendisi engelli). Masaüstündeki bir alt klasörü seçin ya da “Yeni dosyaları bul” ile dosyaları seçin.</span>`;
+    }
+  };
   const dosyaSec = async () => {
     if (mesgul) return;
+    // Daha önce klasör seçildiyse doğrudan o taranır; yoksa dosya penceresi açılır
     if (window.showDirectoryPicker) {
-      try {
-        let h = null;
-        try { h = await idb((o) => o.get("uyari")); } catch {}
-        if (h) {
+      let h = null;
+      try { h = await idb((o) => o.get("uyari")); } catch {}
+      if (h) {
+        try {
           let izin = await h.queryPermission({ mode: "read" });
           if (izin !== "granted") izin = await h.requestPermission({ mode: "read" });
-          if (izin !== "granted") h = null;
-        }
-        if (!h) {
-          h = await showDirectoryPicker({ id: "uyari-klasoru", startIn: "desktop", mode: "read" });
-          try { await idb((o) => o.put(h, "uyari")); } catch {}
-        }
-        durum.textContent = "Klasör taranıyor…";
-        return await klasorTara(h);
-      } catch (e) {
-        if (e && e.name === "AbortError") { durum.textContent = ""; return; }
-        bildir("Chrome bu klasöre izin vermedi: dosyaları seçin", 6000);
-        durum.innerHTML = `<span class="hata">Chrome bu klasörü doğrudan taramaya izin vermiyor (masaüstünün kendisi engelli olabilir). Masaüstünde “Uyarılar” gibi bir klasör açıp PDF’leri oraya koyarsanız tek tıkla taranır; şimdilik dosyaları seçebilirsiniz.</span>`;
+          if (izin === "granted") { durum.textContent = "Klasör taranıyor…"; return await klasorTara(h); }
+        } catch {}
         try { await idb((o) => o.delete("uyari")); } catch {}
       }
     }
-    if (window.showOpenFilePicker) {
-      try {
-        const hs = await showOpenFilePicker({ multiple: true, startIn: "desktop", id: "masaustu", types: [{ description: "Uyarı ve rapor dosyaları", accept: { "application/pdf": [".pdf"], "text/plain": [".txt"], "image/jpeg": [".jpg", ".jpeg"], "image/png": [".png"] } }] });
-        await ekle(hs.map((h) => ({ ad: h.name, yol: h.name, al: () => h.getFile() })));
-      } catch {}
-    } else giris.click();
+    return dosyaPenceresi();
   };
-  document.getElementById("tara").onclick = dosyaSec;
+  // "Yeni dosyaları bul" / "Klasör seç" düğmeleri şimdilik kaldırıldı (Chrome masaüstü klasörünü vermiyor); dosyaSec/klasorSec kodu ileride kullanılmak üzere duruyor
+  const taraBtn = document.getElementById("tara"); if (taraBtn) taraBtn.onclick = dosyaSec;
+  const klBtn = document.getElementById("klSec"); if (klBtn) klBtn.onclick = klasorSec;
   document.getElementById("kAra").onkeydown = (e) => { if (e.key === "Enter") e.preventDefault(); };
   giris.onchange = () => { const l = [...giris.files].map((f) => ({ ad: f.name, yol: f.name, al: async () => f })); giris.value = ""; ekle(l); };
   const bolge = document.getElementById("suruk");
@@ -1302,7 +1317,7 @@ function sayfaKlasor() {
     },
   };
   if (D.satirlar.length) { D.satirlar.forEach((r) => { if (r.durum !== "tamam") r.zatenVar = varMi(r); }); ciz(); }
-  else durum.textContent = "Dosyaları aşağıya bırakın ya da “Yeni dosyaları bul” ile masaüstünden seçin.";
+  else { document.querySelector(".klasor-arac").style.display = "none"; durum.textContent = "Uyarı dosyalarını (PDF, X görseli, mesaj) aşağıdaki alana sürükleyip bırakın."; }
 }
 
 /* ---------- Uygulama olarak yükleme + bildirim ---------- */
