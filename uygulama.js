@@ -26,13 +26,16 @@ const YAZI_KADEME = 4;
 const yaziUygula = () => { document.body.dataset.yazi = String(Math.min(YAZI_KADEME - 1, Math.max(0, +tercih("yazi", "0") || 0))); };
 temaUygula(); yaziUygula();
 let OTURUM = null;                       // giriş yapmış kullanıcı
-let ROL = null;                          // "yukleyen" | "mudur" | null (sunucu belirler)
+let ROL = null;                          // "yukleyen" | "mudur" | "duzenleyen" | null (sunucu belirler)
+const EPOSTA_ALAN = "mgm.gov.tr";        // girişte yalnızca kullanıcı adı yazılınca eklenir
+const girisEposta = (v) => { v = String(v || "").trim().toLowerCase(); return v.includes("@") ? v : v + "@" + EPOSTA_ALAN; };
+const sifreDegistirir = () => ROL === "mudur" || ROL === "duzenleyen";
 Object.defineProperty(AYAR, "bugun", { get: () => new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Istanbul" }).format(new Date()) });
 const genis = () => window.matchMedia("(min-width:860px)").matches;
 const el = () => document.getElementById("icerik");
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const sifreAl = () => (ROL === "yukleyen" && genis() ? "ok" : "");   // düzenleme/silme yalnızca web'de, yükleyen hesapla
+const sifreAl = () => ((ROL === "yukleyen" || ROL === "duzenleyen") && genis() ? "ok" : "");   // silme yalnızca web'de, yükleyen ve düzenleyen hesapla
 const kucuk = (s) => String(s).toLocaleLowerCase("tr");
 const sirala = (l) => [...l].sort((a, b) => new Date(b.tarih) - new Date(a.tarih));
 const tarihYaz = (iso) => new Date(iso).toLocaleString("tr-TR", { timeZone: "Europe/Istanbul", day: "2-digit", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" });
@@ -179,7 +182,8 @@ async function verileriYukle(zorla) {
   TUM = hepsi.map((k) => ({ ...k, onaylar: ONAY[k.id] || {}, gonderim: GONDER[k.id] || null, yuklemeZamani: k.yukleme_zamani, il: k.il || "", no: k.no || "", metin: MESAJLI.includes(k.tur) ? temizMetin(k.metin) : "", baslik: baslikUret(k), gun: gunAl(k.tarih), saat: saatAl(k.tarih) }));
   sonCekim = Date.now();
   document.getElementById("mkurum").textContent = AYAR.kisaAd;
-  document.getElementById("fkurum").textContent = AYAR.kurumAdi + " · sürüm 26";
+  document.getElementById("fkurum").textContent = AYAR.kurumAdi;
+  document.documentElement.dataset.surum = "27";   // görünmez sürüm işareti (yalnızca geliştirici için)
   document.getElementById("fil").innerHTML = AYAR.iller.map((il) => `<a href="#/uyarilar/${encodeURIComponent(il)}">${esc(il)}</a>`).join("");
   document.title = AYAR.siteBasligi + " · " + AYAR.kisaAd;
 }
@@ -276,7 +280,7 @@ function tercihlerAc() {
         <button type="button" data-yazi-adim="-1" ${yazi <= 0 ? "disabled" : ""} aria-label="Küçült">A−</button>
         <b>${yazi + 1} / ${YAZI_KADEME}</b>
         <button type="button" data-yazi-adim="1" ${yazi >= YAZI_KADEME - 1 ? "disabled" : ""} aria-label="Büyüt">A+</button></div></div>
-      ${ROL === "mudur" ? `<a class="dugme d-ikinci genis" href="#/sifre" data-kapat>🔑 Şifremi değiştir</a>` : ""}
+      ${sifreDegistirir() ? `<a class="dugme d-ikinci genis" href="#/sifre" data-kapat>🔑 Şifremi değiştir</a>` : ""}
       <div class="onay-kutu-dugme"><button type="button" class="dugme d-ana" data-kapat>Kapat</button></div></div>`;
   };
   const kapat = () => { document.removeEventListener("keydown", tus); k.remove(); };
@@ -308,7 +312,7 @@ function menuCiz() {
   temaUygula();
   const km = document.getElementById("kullaniciMobil"); if (km) km.innerHTML = kullaniciHtml("");
   const y = document.getElementById("yetki");
-  if (y) y.innerHTML = OTURUM ? `<a href="#/giris">${ROL === "mudur" ? "Müdür" : ROL === "yukleyen" ? "Yetkili" : "Hesap"} oturumu · Çıkış</a>` : `<a href="#/giris">Yetkili girişi</a>`;
+  if (y) y.innerHTML = OTURUM ? `<a href="#/giris">${ROL === "mudur" ? "Müdür" : ROL === "yukleyen" || ROL === "duzenleyen" ? "Yetkili" : "Hesap"} oturumu · Çıkış</a>` : `<a href="#/giris">Yetkili girişi</a>`;
   document.getElementById("altMenu").innerHTML =
     MENU.map((m) => `<a href="${m.yol}" class="${m.yol === k ? "aktif" : ""}"><i>${m.ikon}</i>${m.kisa}</a>`).join("");
 }
@@ -467,7 +471,7 @@ function sayfaGun(gun) {
 async function sayfaKayit(id) {
   const k = TUM.find((x) => x.id === id);
   if (!k) { el().innerHTML = `<p class="bos">Kayıt bulunamadı.</p>`; return; }
-  const t = T[k.tur], yetkili = !!sifreAl(), duzeltebilir = ROL === "yukleyen" || ROL === "mudur";
+  const t = T[k.tur], yetkili = !!sifreAl(), duzeltebilir = ROL === "yukleyen" || ROL === "mudur" || ROL === "duzenleyen";
   const yol = k.tur === "il" ? `<a href="#/uyarilar">İl Uyarıları</a> › <a href="#/uyarilar/${encodeURIComponent(k.il)}">${esc(k.il)}</a>`
     : k.tur === "deniz" ? `<a href="#/deniz">Deniz Uyarıları</a>`
     : `<a href="#/raporlar">Raporlar</a> › <a href="#/raporlar/${k.tur}">${esc(t.coklu)}</a>`;
@@ -591,7 +595,7 @@ function sayfaGiris() {
       if (location.hash !== "#/") { location.hash = "#/"; return; }
       yonlendir().catch(() => {}); return;
     }
-    const ad = ROL === "mudur" ? "Müdür" : ROL === "yukleyen" ? "Yükleme yetkilisi" : "Görüntüleme hesabı";
+    const ad = ROL === "mudur" ? "Müdür" : ROL === "yukleyen" ? "Yükleme yetkilisi" : ROL === "duzenleyen" ? "Düzenleme yetkilisi" : "Görüntüleme hesabı";
     el().innerHTML = `<h2>Hesap</h2><div class="kart dar"><p style="margin-top:0">Giriş yapıldı: <b>${esc(OTURUM.email || "")}</b><br><span style="color:var(--soluk)">${ad}</span></p>
       ${ROL === "yukleyen" && !genis() ? `<p style="color:var(--soluk);font-size:14px">Yükleme yalnızca bilgisayardan yapılır.</p>` : ""}
       ${ROL === "mudur" ? `<a class="dugme d-ana genis" style="margin-bottom:10px" href="#/onay">✅ Onay bekleyen uyarılar</a><button type="button" class="dugme d-ikinci genis" style="margin-bottom:10px" data-tercih>⚙️ Tercihler</button>` : ""}
@@ -601,14 +605,14 @@ function sayfaGiris() {
     return;
   }
   el().innerHTML = `<h2>Giriş</h2><div class="kart dar">
-    <p style="margin-top:0;color:var(--soluk);font-size:14px">Bu arşiv yalnızca kurum personeline açıktır. E-posta ve parolanızla giriş yapın.</p>
-    <label>E-posta</label><input type="email" id="eposta" autocomplete="username">
+    <p style="margin-top:0;color:var(--soluk);font-size:14px">Bu arşiv yalnızca kurum personeline açıktır. Kullanıcı adınız ve parolanızla giriş yapın.</p>
+    <label>Kullanıcı adı</label><input type="text" id="eposta" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="örn. ilhanbeyaz">
     <label>Parola</label><input type="password" id="sifre" autocomplete="current-password">
     <button class="dugme d-ana genis" id="gir">Giriş</button><div class="durum" id="durum"></div></div>`;
   const gir = async () => {
     const d = document.getElementById("durum"); d.textContent = "Giriş yapılıyor…";
-    const { error } = await sb.auth.signInWithPassword({ email: document.getElementById("eposta").value.trim(), password: document.getElementById("sifre").value });
-    if (error) { d.innerHTML = `<span class="hata">${/invalid login/i.test(error.message) ? "E-posta veya parola hatalı." : esc(hataMetni(error))}</span>`; return; }
+    const { error } = await sb.auth.signInWithPassword({ email: girisEposta(document.getElementById("eposta").value), password: document.getElementById("sifre").value });
+    if (error) { d.innerHTML = `<span class="hata">${/invalid login/i.test(error.message) ? "Kullanıcı adı veya parola hatalı." : esc(hataMetni(error))}</span>`; return; }
     YENI_GIRIS = true; bildir("Giriş yapıldı");   // oturum olayı sayfayı yeniler
   };
   document.getElementById("gir").onclick = gir;
@@ -618,7 +622,7 @@ function sayfaGiris() {
 
 /* ---------- Sayfa: Şifre değiştir (yönetici hesapları) ---------- */
 function sayfaSifre() {
-  if (ROL !== "mudur") return sayfaGiris();
+  if (!sifreDegistirir()) return sayfaGiris();
   el().innerHTML = `<h2>Şifremi değiştir</h2><div class="kart dar">
     <p style="margin-top:0;color:var(--soluk);font-size:14px">${esc(kullaniciAdi())} · en az 10 karakter olmalı.</p>
     <label>Mevcut şifre</label><input type="password" id="eskiSifre" autocomplete="current-password">
