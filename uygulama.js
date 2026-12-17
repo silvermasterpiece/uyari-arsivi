@@ -916,6 +916,32 @@ function varMi(r) {
 let KLASOR_D = null;             // yükleme listesi (sayfalar arası korunur)
 let KLASOR_SURUK = null;         // açık yükleme sayfasının sürükle-bırak işleyicileri
 [["dragenter", "enter"], ["dragover", "over"], ["dragleave", "leave"], ["drop", "drop"]].forEach(([ad, k]) => document.addEventListener(ad, (e) => { if (KLASOR_SURUK && (location.hash || "").startsWith("#/klasor")) KLASOR_SURUK[k](e); }));
+// Görselin (JPEG) içindeki yazıyı okuma: tarayıcıda çalışır, hiçbir yere gönderilmez. İlk kullanımda ~6 MB yüklenir.
+let OCR_ISCI = null;
+function ocrIsci() {
+  return OCR_ISCI || (OCR_ISCI = new Promise((ok, hata) => {
+    const baslat = async () => {
+      try { ok(await window.Tesseract.createWorker("tur", 1, { workerPath: "vendor/ocr/worker.min.js", corePath: "vendor/ocr/tesseract-core-lstm.wasm.js", langPath: "vendor/ocr", gzip: true, workerBlobURL: false, cacheMethod: "none" })); }
+      catch (e) { OCR_ISCI = null; hata(e); }
+    };
+    if (window.Tesseract) return baslat();
+    const sc = document.createElement("script"); sc.src = "vendor/ocr/tesseract.min.js";
+    sc.onload = baslat; sc.onerror = () => { OCR_ISCI = null; hata(new Error("Görsel okuyucu yüklenemedi")); };
+    document.head.appendChild(sc);
+  }));
+}
+// Görselden numara / il / tür çıkarır (ör. "Uyarı No: 671", "(Sinop)", "DENİZ UYARISI")
+async function gorselIcerik(dosya) {
+  try {
+    const isci = await ocrIsci();
+    const { data } = await isci.recognize(dosya);
+    const f = fold(data.text || "").replace(/\s+/g, " ");
+    const m = f.match(/uyari\s*(?:no|numarasi)\s*[:.;,]?\s*(\d{1,4})/) || f.match(/(\d{1,4})\s*nolu/);
+    const gb = f.match(/\(([^)]{3,40})\)/g) || [];
+    const il = AYAR.iller.find((x) => gb.some((p) => p.includes(fold(x)))) || AYAR.iller.find((x) => f.includes(fold(x)));
+    return { no: m ? m[1] : "", il: il || "", deniz: /deniz\w*\s*uyari/.test(f) };
+  } catch { return null; }
+}
 // PDF'in ilk sayfasındaki yazıdan türü / numarayı / ili anlama (dosya adı yetmediğinde)
 async function pdfIcerik(dosya) {
   try {
@@ -1056,8 +1082,22 @@ function sayfaKlasor() {
       yeniler.push(r);
     }
     D.satirlar = yeniler.sort((a, b) => b.dosya.lastModified - a.dosya.lastModified);
-    const bosluk = D.satirlar.filter((r) => GORSELLI.includes(r.tur) && !r.gorsel && r.durum !== "tamam" && !r.zatenVar);
-    const kalan = gorselListe.filter((g) => !D.satirlar.some((r) => r.gorselAd === g.ad));
+    const bosAl = () => D.satirlar.filter((r) => GORSELLI.includes(r.tur) && !r.gorsel && r.durum !== "tamam" && !r.zatenVar);
+    let bosluk = bosAl();
+    let kalan = gorselListe.filter((g) => !D.satirlar.some((r) => r.gorselAd === g.ad));
+    if (kalan.length && bosluk.length) {      // adı tutmayanlar: görselin içindeki yazıya (uyarı no, il) bakılır
+      D.ocr ||= new Map();
+      durum.textContent = "Görsellerin içi okunuyor…";
+      for (const g of kalan) {
+        const f = await g.al(), anahtar = g.ad + "|" + f.size + "|" + f.lastModified;
+        if (!D.ocr.has(anahtar)) { const o = await gorselIcerik(f); if (o) D.ocr.set(anahtar, o); else continue; }
+        const o = D.ocr.get(anahtar);
+        if (!o.no) continue;
+        const aday = bosAl().filter((r) => String(r.no) === o.no && (!o.il || !r.il || r.il === o.il) && (!o.deniz || r.tur === "deniz" || !r.tur));
+        if (aday.length === 1) { aday[0].gorsel = f; aday[0].gorselAd = g.ad; aday[0].gorselOkundu = true; }
+      }
+      bosluk = bosAl(); kalan = gorselListe.filter((g) => !D.satirlar.some((r) => r.gorselAd === g.ad));
+    }
     if (kalan.length === 1 && bosluk.length === 1) { bosluk[0].gorsel = await kalan[0].al(); bosluk[0].gorselAd = kalan[0].ad; }   // adı tutmayan tek görsel, görselsiz tek uyarıya
     durum.textContent = !pdfler.length ? (gorselListe.length ? "Görsel bırakıldı; eklemek için uyarının 🖼️ düğmesine basın." : "Seçilenler arasında PDF yok.")
       : kalan.length > 1 ? `${kalan.length} görselin adı PDF'lerle eşleşmedi: ilgili uyarıda “🖼️ X görseli ekle”ye basıp seçin.` : "";
@@ -1083,7 +1123,7 @@ function sayfaKlasor() {
         <input type="datetime-local" data-a="tarih" value="${esc(r.tarih)}">
       </div>
       ${GORSELLI.includes(r.tur) && !r.zatenVar ? `<div class="gorsel-alan">${r.gorsel
-        ? `<span class="gorsel-ad" title="${esc(r.gorselAd || "")}">🖼️ X görseli: ${esc(r.gorselAd || "")}</span><button type="button" class="dugme d-ikinci kucuk" data-gorsel-sil title="Görseli kaldır">✕</button>`
+        ? `<span class="gorsel-ad" title="${esc(r.gorselAd || "")}">🖼️ X görseli: ${esc(r.gorselAd || "")}</span>${r.gorselOkundu ? `<span class="kucuk-not">içeriğinden eşleşti</span>` : ""}<button type="button" class="dugme d-ikinci kucuk" data-gorsel-sil title="Görseli kaldır">✕</button>`
         : `<button type="button" class="dugme d-ikinci kucuk" data-gorsel>🖼️ X görseli ekle</button><span class="kucuk-not">isteğe bağlı</span>`}</div>` : ""}
       ${MESAJLI.includes(r.tur) && !r.zatenVar ? `<div class="vm-alan"><div class="vm-bas"><label>💬 Vali Mesajı</label><button type="button" class="dugme d-ikinci kucuk" data-yapistir>📋 Valilik Mesajını yapıştır</button></div><textarea data-a="metin" rows="4" placeholder="WhatsApp’tan kopyaladığınız Vali Mesajı’nı buraya yapıştırın">${esc(r.metin)}</textarea></div>` : ""}`}
     </div>`;
