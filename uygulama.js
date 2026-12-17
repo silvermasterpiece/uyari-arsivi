@@ -1013,8 +1013,7 @@ function sayfaKlasor() {
         <a class="dugme d-ikinci" href="#/yukle">📄 Tek dosya</a>
       </div></div>
     <div class="klasor-arac">
-      <input type="search" id="kAra" class="arama" placeholder="Ara: dosya adı, il veya numara (Enter: masaüstünde ara)" autocomplete="off">
-      <button type="button" class="dugme d-ikinci" id="masaAra">🖥️ Masaüstünde ara</button>
+      <input type="search" id="kAra" class="arama" placeholder="Listede ara: dosya adı, il veya numara" autocomplete="off">
     </div>
     <input type="file" id="klasorGiris" accept=".pdf,.txt,.jpg,.jpeg,.png" multiple style="display:none">
     <input type="file" id="gorselGiris" accept="image/jpeg,image/png" style="display:none">
@@ -1074,7 +1073,7 @@ function sayfaKlasor() {
       let icerik = [];
       if (!g.tur || g.tur === "il" || g.tur === "deniz" || g.tarihKaynak === "dosya tarihi") icerik = icerikTahmin(await pdfIcerik(dosya), g, d.ad);
       if (!MESAJLI.includes(g.tur)) metin = "";                       // raporlarda yalnızca PDF
-      const r = { dosya, ad: d.ad, yol: d.yol, ...g, metin, durum: "", icerik };
+      const r = { dosya, ad: d.ad, yol: d.yol, ...g, metin, durum: "", icerik, tara: !!(D.taraAnahtar && D.taraAnahtar.has(anahtar)) };
       const gd = gorsel[fold(d.ad.replace(/\.pdf$/i, ""))];           // aynı adlı JPEG: X görseli olarak eklenir
       if (gd) { r.gorsel = await gd.al(); r.gorselAd = gd.ad; }
       r.zatenVar = varMi(r);
@@ -1125,7 +1124,7 @@ function sayfaKlasor() {
       ${GORSELLI.includes(r.tur) && !r.zatenVar ? `<div class="gorsel-alan">${r.gorsel
         ? `<span class="gorsel-ad" title="${esc(r.gorselAd || "")}">🖼️ X görseli: ${esc(r.gorselAd || "")}</span>${r.gorselOkundu ? `<span class="kucuk-not">içeriğinden eşleşti</span>` : ""}<button type="button" class="dugme d-ikinci kucuk" data-gorsel-sil title="Görseli kaldır">✕</button>`
         : `<button type="button" class="dugme d-ikinci kucuk" data-gorsel>🖼️ X görseli ekle</button><span class="kucuk-not">isteğe bağlı</span>`}</div>` : ""}
-      ${MESAJLI.includes(r.tur) && !r.zatenVar ? `<div class="vm-alan"><div class="vm-bas"><label>💬 Vali Mesajı</label><button type="button" class="dugme d-ikinci kucuk" data-yapistir>📋 Valilik Mesajını yapıştır</button></div><textarea data-a="metin" rows="4" placeholder="WhatsApp’tan kopyaladığınız Vali Mesajı’nı buraya yapıştırın">${esc(r.metin)}</textarea></div>` : ""}`}
+      ${MESAJLI.includes(r.tur) && !r.zatenVar ? `<div class="vm-alan"><div class="vm-bas"><label>💬 Vali Mesajı</label><button type="button" class="dugme d-ikinci kucuk" data-yapistir>📋 Valilik Mesajını yapıştır</button></div><textarea data-a="metin" rows="4" placeholder="Meteoroloji Uygulamasından kopyaladığınız Valilik Mesajı’nı buraya yapıştırın">${esc(r.metin)}</textarea></div>` : ""}`}
     </div>`;
   };
   const uyar = (r) => !araMetin || fold(`${r.ad} ${r.yol} ${onBaslik(r)}`).includes(araMetin);
@@ -1197,10 +1196,26 @@ function sayfaKlasor() {
   }
 
   // Dosyalar: "Yeni dosyaları bul" masaüstü penceresini açar; sürükle-bırak da aynı listeye ekler
-  const ekle = async (liste) => {
-    if (!liste.some((x) => /\.(pdf|jpe?g|png)$/i.test(x.ad))) { durum.innerHTML = `<span class="hata">Seçilenler arasında PDF veya görsel yok.</span>`; return; }
+  const ekle = async (liste, tarama = false) => {
+    if (!liste.some((x) => /\.(pdf|jpe?g|png)$/i.test(x.ad))) { durum.innerHTML = `<span class="hata">${tarama ? "Klasörde yeni PDF yok." : "Seçilenler arasında PDF veya görsel yok."}</span>`; return; }
+    durum.textContent = "Dosyalar okunuyor…";
+    const anahtarlar = new Set();
+    for (const d of liste.filter((x) => /\.pdf$/i.test(x.ad))) {
+      const f = await d.al(), a = d.yol + "|" + f.lastModified;
+      anahtarlar.add(a);
+      if (!tarama) D.gizli.delete(a);          // elle bırakılan/seçilen dosya, daha önce ✕ ile kaldırılmış olsa bile yeniden listelenir
+    }
+    D.taraAnahtar = tarama ? anahtarlar : new Set();
     D.kaynak = [...D.kaynak, ...liste];
-    durum.textContent = "Dosyalar okunuyor…"; await hazirla(D.kaynak);
+    await hazirla(D.kaynak);
+    if (tarama) {                              // taramada yalnızca sitede olmayanlar gelir
+      const eski = D.satirlar.filter((r) => r.tara && r.zatenVar && r.durum !== "tamam");
+      eski.forEach((r) => D.gizli.add(r.yol + "|" + r.dosya.lastModified));
+      D.satirlar = D.satirlar.filter((r) => !eski.includes(r));
+      const yeni = D.satirlar.filter((r) => r.tara && r.durum !== "tamam").length;
+      durum.textContent = yeni ? "" : "Yeni (siteye yüklenmemiş) dosya bulunamadı.";
+      ciz();
+    }
   };
   const giris = document.getElementById("klasorGiris"), gGiris = document.getElementById("gorselGiris");
   let gHedef = null;
@@ -1218,8 +1233,49 @@ function sayfaKlasor() {
       } catch {}
     } else gGiris.click();
   };
+  // Bir kez seçilen klasör hatırlanır; sonraki tıklamalarda kendiliğinden taranır
+  const idb = (islem) => new Promise((ok, hata) => { const q = indexedDB.open("arsiv-klasor", 1); q.onupgradeneeded = () => q.result.createObjectStore("k"); q.onerror = () => hata(q.error); q.onsuccess = () => { try { const t = q.result.transaction("k", "readwrite"), o = islem(t.objectStore("k")); t.oncomplete = () => ok(o && o.result); t.onerror = () => hata(t.error); } catch (x) { hata(x); } }; });
+  const klasorTara = async (h) => {
+    const sinir = Date.now() - 3 * 24 * 3600 * 1000, liste = [];
+    const gez = async (dh, yol, derin) => {
+      for await (const [ad, e] of dh.entries()) {
+        if (e.kind === "directory") { if (derin < 1 && !ad.startsWith(".")) await gez(e, yol + ad + "/", derin + 1); continue; }
+        if (!/\.(pdf|jpe?g|png|txt)$/i.test(ad)) continue;
+        const f = await e.getFile(); if (f.lastModified < sinir) continue;       // yalnızca son 3 günün dosyaları
+        liste.push({ ad, yol: yol + ad, al: async () => f });
+      }
+    };
+    await gez(h, "", 0);
+    await ekle(liste, true);
+    // hangi klasörün tarandığı görünsün, yanlış seçildiyse değiştirilebilsin
+    durum.insertAdjacentHTML("beforeend", ` <span class="kucuk-not">Taranan klasör: <b>${esc(h.name || "")}</b> · <a href="#" id="klDegistir">değiştir</a></span>`);
+    const kd = document.getElementById("klDegistir");
+    if (kd) kd.onclick = async (ev) => { ev.preventDefault(); try { await idb((o) => o.delete("uyari")); } catch {} dosyaSec(); };
+  };
   const dosyaSec = async () => {
     if (mesgul) return;
+    if (window.showDirectoryPicker) {
+      try {
+        let h = null;
+        try { h = await idb((o) => o.get("uyari")); } catch {}
+        if (h) {
+          let izin = await h.queryPermission({ mode: "read" });
+          if (izin !== "granted") izin = await h.requestPermission({ mode: "read" });
+          if (izin !== "granted") h = null;
+        }
+        if (!h) {
+          h = await showDirectoryPicker({ id: "uyari-klasoru", startIn: "desktop", mode: "read" });
+          try { await idb((o) => o.put(h, "uyari")); } catch {}
+        }
+        durum.textContent = "Klasör taranıyor…";
+        return await klasorTara(h);
+      } catch (e) {
+        if (e && e.name === "AbortError") { durum.textContent = ""; return; }
+        bildir("Chrome bu klasöre izin vermedi: dosyaları seçin", 6000);
+        durum.innerHTML = `<span class="hata">Chrome bu klasörü doğrudan taramaya izin vermiyor (masaüstünün kendisi engelli olabilir). Masaüstünde “Uyarılar” gibi bir klasör açıp PDF’leri oraya koyarsanız tek tıkla taranır; şimdilik dosyaları seçebilirsiniz.</span>`;
+        try { await idb((o) => o.delete("uyari")); } catch {}
+      }
+    }
     if (window.showOpenFilePicker) {
       try {
         const hs = await showOpenFilePicker({ multiple: true, startIn: "desktop", id: "masaustu", types: [{ description: "Uyarı ve rapor dosyaları", accept: { "application/pdf": [".pdf"], "text/plain": [".txt"], "image/jpeg": [".jpg", ".jpeg"], "image/png": [".png"] } }] });
@@ -1228,8 +1284,7 @@ function sayfaKlasor() {
     } else giris.click();
   };
   document.getElementById("tara").onclick = dosyaSec;
-  document.getElementById("masaAra").onclick = dosyaSec;                       // yazdığınız arama listeye eklenen dosyalara da uygulanır
-  document.getElementById("kAra").onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); dosyaSec(); } };
+  document.getElementById("kAra").onkeydown = (e) => { if (e.key === "Enter") e.preventDefault(); };
   giris.onchange = () => { const l = [...giris.files].map((f) => ({ ad: f.name, yol: f.name, al: async () => f })); giris.value = ""; ekle(l); };
   const bolge = document.getElementById("suruk");
   let sayac = 0;
