@@ -1,5 +1,5 @@
 /* Service worker: uygulama gibi yükleme + anlık bildirim */
-const SURUM = "v41";
+const SURUM = "v43";
 const ONBELLEK = "arsiv-" + SURUM;
 
 self.addEventListener("install", () => self.skipWaiting());
@@ -33,6 +33,7 @@ self.addEventListener("push", (e) => {
     body: v.body || "",
     icon: "logo.png",
     badge: "bildirim-rozet.png",
+    // küçük çubuk simgesi: Android yalnızca şekle bakar (kalkan silüeti)
     tag: v.tag || undefined,        // aynı kayıt iki kez bildirilmesin
     data: { url: v.url || "./", pdf: v.pdf || "" },
     lang: "tr",
