@@ -588,3 +588,15 @@ body.kilitli .ust-mobil{padding-top:9px}
 /* Bugünün Uyarıları / Raporları sayaçları büyütüldü */
 h2 .say{font-size:17px;font-weight:700;padding:3px 13px;min-width:30px;text-align:center;box-sizing:border-box}
 @media(max-width:859px){h2 .say{font-size:18px;padding:3px 14px}}
+
+/* Tek onaycı (Bölge Müdürü): tam genişlik, yatay */
+.oh-kim{display:flex;flex-direction:column;gap:3px;min-width:0}
+.onay-hucreler.tek{grid-template-columns:1fr}
+.onay-hucreler.tek .onay-hucre{flex-direction:row;align-items:center;flex-wrap:wrap;gap:8px 14px;padding:12px 14px}
+.onay-hucreler.tek .oh-kim{flex:1 1 150px}
+.onay-hucreler.tek .oh-durum{margin-top:0;font-size:15px}
+.onay-hucreler.tek .onay-hucre .dugme{width:auto;margin-top:0;min-width:130px}
+
+/* 4 müdür: telefonda 2x2, geniş ekranda 4 sütun */
+.onay-hucreler:has(.onay-hucre:nth-child(4)){grid-template-columns:repeat(2,1fr)}
+@media(min-width:860px){.onay-hucreler:has(.onay-hucre:nth-child(4)){grid-template-columns:repeat(4,1fr)}}

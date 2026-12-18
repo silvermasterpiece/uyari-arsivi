@@ -231,15 +231,18 @@ const ONAYLI_TURLER = ["il", "deniz"];                       // müdür onayı y
 const benimEposta = () => ((OTURUM && OTURUM.email) || "").toLowerCase();
 const yonListe = () => Object.values(YON).sort((a, b) => (a.sira ?? 0) - (b.sira ?? 0));
 const bolgeMuduruMu = () => !!(YON[benimEposta()] && YON[benimEposta()].bolge_muduru);
-const onaySayisi = (k) => yonListe().filter((y) => k.onaylar && k.onaylar[y.eposta.toLowerCase()]).length;
-const tamOnay = (k) => yonListe().length > 0 && onaySayisi(k) === yonListe().length;
+// Tüm müdürler (yönetici listesi) onay verir
+const onaycilar = () => yonListe();
+const onayYetkili = () => ROL === "mudur";
+const onaySayisi = (k) => onaycilar().filter((y) => k.onaylar && k.onaylar[y.eposta.toLowerCase()]).length;
+const tamOnay = (k) => onaycilar().length > 0 && onaySayisi(k) === onaycilar().length;
 const benOnayladim = (k) => !!(k.onaylar && k.onaylar[benimEposta()]);
-// Yönetici için: kendi onayı eksik olanlar; diğerleri için: üç onayı tamamlanmamış olanlar
-const onayBekliyor = (k) => ONAYLI_TURLER.includes(k.tur) && (ROL === "mudur" ? !benOnayladim(k) : !tamOnay(k));
+// Bölge Müdürü için: kendi onayı eksik olanlar; diğerleri için: onayı tamamlanmamış olanlar
+const onayBekliyor = (k) => ONAYLI_TURLER.includes(k.tur) && (onayYetkili() ? !benOnayladim(k) : !tamOnay(k));
 const kisaZaman = (iso) => new Date(iso).toLocaleString("tr-TR", { timeZone: "Europe/Istanbul", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
-const onayHucreleri = (k, dugmeli) => `<div class="onay-hucreler">${yonListe().map((y) => {
-  const e = y.eposta.toLowerCase(), z = k.onaylar && k.onaylar[e], ben = e === benimEposta() && ROL === "mudur";
-  return `<div class="onay-hucre ${z ? "tamam" : "bekle"} ${ben ? "ben" : ""}"><b>${esc(y.ad)}</b><small>${esc(y.unvan)}</small>
+const onayHucreleri = (k, dugmeli) => `<div class="onay-hucreler ${onaycilar().length === 1 ? "tek" : ""}">${onaycilar().map((y) => {
+  const e = y.eposta.toLowerCase(), z = k.onaylar && k.onaylar[e], ben = e === benimEposta() && onayYetkili();
+  return `<div class="onay-hucre ${z ? "tamam" : "bekle"} ${ben ? "ben" : ""}"><div class="oh-kim"><b>${esc(y.ad)}</b><small>${esc(y.unvan)}</small></div>
     <span class="oh-durum">${z ? `✅ ${kisaZaman(z)}` : "⏳ Bekliyor"}</span>
     ${ben && dugmeli ? (z ? `<button type="button" class="dugme d-ikinci kucuk geri-dugme" data-id="${k.id}">↩ Geri al</button>` : `<button type="button" class="dugme d-ana kucuk onay-dugme" data-id="${k.id}">✅ Onayla</button>`) : ""}</div>`;
 }).join("")}</div>`;
@@ -316,7 +319,7 @@ const kullaniciAdi = () => { const e = ((OTURUM && OTURUM.email) || "").toLowerC
 const kullaniciHtml = (sinif) => OTURUM ? `<span class="kullanici ${sinif}"><b>${esc(kullaniciAdi())}</b><button type="button" class="tercih-dugme" data-tercih title="Tercihler" aria-label="Tercihler">⚙️</button><button type="button" data-cikis>Çıkış</button></span>` : "";
 document.addEventListener("click", async (ev) => {
   if (!ev.target.closest) return;
-  if (ev.target.closest("[data-cikis]")) { await sb.auth.signOut(); return; }
+  if (ev.target.closest("[data-cikis]")) { await cikisYap(); return; }
   if (ev.target.closest("[data-tercih]")) tercihlerAc();
 });
 // Tercihler: tema, yazı boyutu, (yöneticiler için) şifre
@@ -539,7 +542,7 @@ async function sayfaKayit(id) {
           <div class="metin-bas"><span class="metin-etiket">💬 ${esc(t.metin)}</span><span class="yazi-dugme"><button type="button" class="dugme d-ikinci" id="yaziK" aria-label="Yazıyı küçült">A−</button><button type="button" class="dugme d-ikinci" id="yaziB" aria-label="Yazıyı büyüt">A+</button></span></div>
           <div class="metin ${k.metin ? "" : "bosmetin"}" id="metin">${k.metin ? esc(k.metin) : "Bu kayıt için metin girilmemiş."}</div></div>
           ${bolgeMuduruMu() && MESAJLI.includes(k.tur) ? `<div class="gonder-panel ${k.gonderim ? "tamam" : ""}"><span>${k.gonderim ? `📨 Valiliğe gönderildi · ${tarihYaz(k.gonderim.zaman)}` : "📨 Valiliğe gönderilmedi"}</span>${k.gonderim ? `<button class="dugme d-ikinci kucuk" id="gonderGeri">↩ Kaldır</button>` : `<button class="dugme d-ana kucuk gonder-dugme" id="gonderVer">📨 Gönderildi olarak işaretle</button>`}</div>` : ""}
-          ${ONAYLI_TURLER.includes(k.tur) ? `<div class="onay-panel"><div class="onay-panel-bas">Müdür onayları <b>${onaySayisi(k)} / ${yonListe().length}</b></div>${onayHucreleri(k, true)}</div>` : ""}
+          ${ONAYLI_TURLER.includes(k.tur) ? `<div class="onay-panel"><div class="onay-panel-bas">Müdür onayları <b>${onaySayisi(k)} / ${onaycilar().length}</b></div>${onayHucreleri(k, true)}</div>` : ""}
           <div class="dugmeler" id="mesajBtn" ${genis() ? "" : "hidden"} style="margin-top:12px">
             ${k.metin ? `<button class="dugme d-ana" id="kopyalaMetin">📋 Metni Kopyala</button>` : ""}
             ${duzeltebilir ? `<button class="dugme d-ikinci" id="duzenle">✏️ Metni Düzelt</button>` : ""}
@@ -670,7 +673,7 @@ function sayfaGiris() {
   if (OTURUM) {
     if (YENI_GIRIS) {       // giriş formundan yeni gelindiyse role göre doğru sayfaya git
       YENI_GIRIS = false;
-      if (ROL === "mudur") { location.hash = "#/onay"; return; }
+      if (onayYetkili()) { location.hash = "#/onay"; return; }
       if (ROL === "yukleyen" && genis()) { location.hash = "#/klasor"; return; }
       if (location.hash !== "#/") { location.hash = "#/"; return; }
       yonlendir().catch(() => {}); return;
@@ -681,7 +684,7 @@ function sayfaGiris() {
       ${ROL === "mudur" ? `<a class="dugme d-ana genis" style="margin-bottom:10px" href="#/onay">✅ Onay bekleyen uyarılar</a><button type="button" class="dugme d-ikinci genis" style="margin-bottom:10px" data-tercih>⚙️ Tercihler</button>` : ""}
       ${ROL === "yukleyen" && genis() ? `<a class="dugme d-ana genis" style="margin-bottom:10px" href="#/klasor">＋ Yükleme sayfası</a>` : ""}
       <button class="dugme d-ikinci genis" id="cikis">Çıkış yap</button></div>`;
-    document.getElementById("cikis").onclick = async () => { await sb.auth.signOut(); };
+    document.getElementById("cikis").onclick = async () => { await cikisYap(); };
     return;
   }
   el().innerHTML = `<h2>Giriş</h2><div class="kart dar">
@@ -731,7 +734,7 @@ function sayfaSifre() {
 /* ---------- Sayfa: Müdür onayı ---------- */
 function sayfaOnay() {
   if (ROL !== "mudur" && ROL !== "yukleyen") return sayfaGiris();
-  const mudur = ROL === "mudur", bolge = bolgeMuduruMu();
+  const mudur = onayYetkili(), bolge = bolgeMuduruMu();
   const uyarilar = TUM.filter((k) => ONAYLI_TURLER.includes(k.tur));
   const bekleyen = sirala(uyarilar.filter(onayBekliyor));
   const tamam = mudur
@@ -766,7 +769,7 @@ function sayfaOnay() {
 }
 function onayKarti() {
   if ((ROL !== "mudur" && ROL !== "yukleyen") || !document.getElementById("icerik") || (location.hash && location.hash !== "#/")) return;
-  const n = TUM.filter(onayBekliyor).length, mudur = ROL === "mudur";
+  const n = TUM.filter(onayBekliyor).length, mudur = onayYetkili();
   const baslik = mudur ? (n ? `${n} uyarı onayınızı bekliyor` : "Onayınızı bekleyen uyarı yok") : (n ? `${n} uyarının müdür onayı tamamlanmadı` : "Onay bekleyen uyarı yok");
   const alt = mudur ? (n ? "Görüntülemek ve onaylamak için dokunun" : "Yeni uyarılar yüklenince burada görünür") : "Ayrıntı için dokunun";
   el().insertAdjacentHTML("afterbegin", `<a class="kart bildirim-kart onay-ozet ${n ? "var" : ""}" id="onayKart" href="#/onay"><p style="margin:0"><b>${n ? "⏳" : "✅"} ${baslik}</b><span style="display:block;color:var(--soluk);font-size:14px;margin-top:4px">${alt}</span></p></a>`);
@@ -808,7 +811,7 @@ function sayfaYukle() {
     document.getElementById("gorselAlan").style.display = GORSELLI.includes(tur.value) ? "" : "none";   // görsel yalnızca uyarılarda
   };
   tur.onchange = guncelle; guncelle();
-  document.getElementById("cikis").onclick = async () => { await sb.auth.signOut(); };
+  document.getElementById("cikis").onclick = async () => { await cikisYap(); };
   document.getElementById("form").onsubmit = async (e) => {
     e.preventDefault();
     const durum = document.getElementById("durum"), btn = document.getElementById("gonder");
@@ -1348,7 +1351,32 @@ async function bildirimAc() {
 }
 async function bildirimKapat() {
   const reg = await navigator.serviceWorker.ready, sub = await reg.pushManager.getSubscription();
-  if (sub) await sub.unsubscribe();       // sunucudaki kayıt, ilk başarısız gönderimde kendiliğinden temizlenir
+  tercihYaz("bildirimGeriAc", "0");
+  if (sub) { try { await sb.rpc("abonelik_sil", { p_endpoint: sub.endpoint }); } catch {} await sub.unsubscribe(); }       // sunucudaki kayıt, ilk başarısız gönderimde kendiliğinden temizlenir
+}
+// Bildirim yalnızca oturum açıkken: çıkışta bu cihazın aboneliği silinir, aynı cihazda yeniden girişte kendiliğinden açılır
+async function cikisBildirimKapat(sunucudanSil) {
+  try {
+    if (!pushDestegi()) return;
+    const reg = await navigator.serviceWorker.ready, sub = await reg.pushManager.getSubscription();
+    if (!sub) return;
+    tercihYaz("bildirimGeriAc", "1");
+    if (sunucudanSil) { try { await sb.rpc("abonelik_sil", { p_endpoint: sub.endpoint }); } catch {} }
+    await sub.unsubscribe();
+  } catch {}
+}
+async function cikisYap() {
+  await cikisBildirimKapat(true);
+  await sb.auth.signOut();
+}
+async function girisBildirimAc() {
+  try {
+    if (tercih("bildirimGeriAc", "0") !== "1" || !pushDestegi() || Notification.permission !== "granted") return;
+    const reg = await navigator.serviceWorker.ready;
+    const sub = (await reg.pushManager.getSubscription()) || (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToU8(window.VAPID_PUBLIC_KEY) }));
+    await abonelikKaydet(sub);
+    tercihYaz("bildirimGeriAc", "0");
+  } catch {}
 }
 let ABONE_KAYDI_YENILENDI = false;
 async function bildirimAyar(kap) {          // Tercihler penceresindeki "Bildirimler" bölümü
@@ -1445,7 +1473,7 @@ async function onayKontrol() {
   if (ROL !== "yukleyen" || !genis() || !OTURUM) { ONAY_ILK = true; return; }
   if (ONAY_MESGUL) return; ONAY_MESGUL = true;
   try {
-    const satirlar = await tumunuAl("onaylar", "kayit_id"), yon = yonListe();
+    const satirlar = await tumunuAl("onaylar", "kayit_id"), yon = onaycilar();
     if (!satirlar || !yon.length) return;
     const m = {}; satirlar.forEach((o) => { (m[o.kayit_id] ||= new Set()).add(String(o.eposta).toLowerCase()); });
     const tamam = new Set(Object.keys(m).filter((id) => yon.every((y) => m[id].has(y.eposta.toLowerCase()))));
@@ -1465,10 +1493,12 @@ setInterval(() => onayKontrol(), window.ONAY_ARALIK || 20000);
 setTimeout(() => onayKontrol(), 4000);
 sb.auth.onAuthStateChange((olay, oturum) => {
   if (olay === "INITIAL_SESSION") return;
+  if (olay === "SIGNED_OUT") cikisBildirimKapat(false);          // oturum başka yoldan kapanırsa da bildirim durur
+  if (olay === "SIGNED_IN") setTimeout(() => girisBildirimAc(), 0);
   setTimeout(async () => {                      // olay içinde doğrudan Supabase çağrısı yapılmaz
     const once = (OTURUM && OTURUM.id) + "|" + ROL;
     await oturumGuncelle(oturum ? oturum.user : null);
     if (once !== (OTURUM && OTURUM.id) + "|" + ROL) yonlendir().catch(() => {});
   }, 0);
 });
-sb.auth.getSession().then(({ data }) => oturumGuncelle(data.session ? data.session.user : null)).catch(() => {}).finally(() => yonlendir());
+sb.auth.getSession().then(({ data }) => { if (!data.session) cikisBildirimKapat(false); return oturumGuncelle(data.session ? data.session.user : null); }).catch(() => {}).finally(() => yonlendir());
