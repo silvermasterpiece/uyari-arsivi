@@ -385,7 +385,7 @@ function oge(k, o = {}) {
     <div class="sira">
       <div><b>${esc(k.baslik)}</b>${tarihGoster ? `<span class="zaman">${tarihYaz(k.tarih)}</span>` : ""}</div>
       <div class="rozetler">${yeni}${onayRozeti(k)}${gonderRozeti(k)}<span class="rozet tur">${esc(etiket)}</span></div>
-    </div>${ozet}${MESAJLI.includes(k.tur) ? `<span class="mesaj-chip" data-id="${k.id}" role="button">💬 Valilik Mesajı</span>` : ""}</a>`;
+    </div>${ozet}${MESAJLI.includes(k.tur) ? `<span class="mesaj-chip" data-id="${k.id}" role="button">📂 ${["Mesaj", "PDF", k.jpeg_yol ? "X görseli" : ""].filter(Boolean).join(" · ")}</span>` : ""}</a>`;
 }
 const MESAJLI = ["il", "deniz", "saatlik"];
 const GORSELLI = ["il", "deniz"];      // X (Twitter) görseli yalnızca uyarılarda olur, raporlarda yoktur

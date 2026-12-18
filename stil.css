@@ -576,3 +576,11 @@ body.kilitli .ust-mobil{padding-top:9px}
 .metin-etiket{font-weight:800;color:var(--lacivert);font-size:15px}
 .metin-bas .yazi-dugme{margin-left:0}
 .metin-bas .yazi-dugme .dugme{min-width:48px;padding:8px 12px}
+
+/* Tercihler penceresi: tüm düğmeler aynı genişlik/yükseklik/aralık (web + mobil) */
+.tercih-kutu .dugme{display:flex;align-items:center;justify-content:center;box-sizing:border-box;width:100%;min-height:50px;margin:10px 0 0;text-align:center;text-decoration:none}
+.tercih-kutu .tercih-blok .dugme{margin:10px 0 0}
+.tercih-kutu .durum:empty{display:none}
+.tercih-kutu .durum{margin-top:8px}
+.tercih-kutu .onay-kutu-dugme{display:block;margin-top:10px}
+.tercih-kutu .onay-kutu-dugme .dugme{min-width:0;margin-top:0}
