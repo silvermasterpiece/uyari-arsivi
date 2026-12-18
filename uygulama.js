@@ -780,7 +780,7 @@ function sayfaYukle() {
   if (ROL !== "yukleyen") return sayfaGiris();
   const simdi = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16);
   el().innerHTML = `<h2>Yeni Kayıt Yükle</h2>
-    <a class="klasor-kisayol" href="#/klasor"><span>📁</span><div><b>Klasörden Yükle</b><small>Uyarı klasöründeki yeni PDF'leri otomatik bulur</small></div><i>›</i></a>
+    <a class="klasor-kisayol" href="#/klasor"><span>📥</span><div><b>Toplu Yükle</b><small>Birden çok dosyayı sürükleyip bırakın</small></div><i>›</i></a>
     <form class="kart dar" id="form">
       <label>Kayıt türü</label>
       <select id="tur">${Object.entries(T).map(([k, v]) => `<option value="${k}">${v.ikon} ${esc(v.ad)}</option>`).join("")}</select>
@@ -1009,8 +1009,6 @@ function sayfaKlasor() {
   el().innerHTML = `<div class="klasor-ust">
       <div><h2 style="margin:0">Yükle</h2></div>
       <div class="dugmeler" style="margin:0">
-        <button class="dugme d-ana" id="tara">⚡ Yeni dosyaları bul</button>
-        <button class="dugme d-ikinci" id="klSec" type="button" title="Taranacak klasörü değiştirir">📁 Klasörü değiştir</button>
         <a class="dugme d-ikinci" href="#/yukle">📄 Tek dosya</a>
       </div></div>
     <div class="klasor-arac">
@@ -1021,7 +1019,7 @@ function sayfaKlasor() {
     <div class="suruk" id="suruk"><div>📥 Dosyaları veya klasörü buraya bırakın</div></div>
     <div class="durum" id="durum"></div>
     <div id="satirlar"></div>
-    <div class="suruk-alan" id="surukAlan"><div class="suruk-ikon">📥</div><b>Dosyaları ya da klasörü buraya sürükleyip bırakın</b><small>PDF + X görseli (JPEG) + Vali Mesajı birlikte bırakılabilir</small></div>`;
+    <div class="suruk-alan" id="surukAlan"><div class="suruk-ikon">📥</div><b>Dosyaları ya da klasörü buraya sürükleyip bırakın</b><small>PDF + Sosyal Medya Görseli (JPEG) birlikte bırakılabilir</small></div>`;
   const durum = document.getElementById("durum");
   const D = (KLASOR_D ||= { satirlar: [], kaynak: [], gizli: new Set() });   // sayfa değişince kaybolmasın: kullanıcı silmedikçe liste durur
   let mesgul = false, araMetin = "", eskiGoster = false;
@@ -1322,7 +1320,7 @@ function sayfaKlasor() {
     },
   };
   if (D.satirlar.length) { D.satirlar.forEach((r) => { if (r.durum !== "tamam") r.zatenVar = varMi(r); }); ciz(); }
-  else { document.querySelector(".klasor-arac").style.display = "none"; durum.innerHTML = "Dosyaları aşağıya sürükleyip bırakın ya da <b>“Yeni dosyaları bul”</b>a tıklayın (ilk seferde uyarı klasörünü seçersiniz; sonra tek tıkla son 3 günün yeni dosyaları gelir)."; }
+  else { document.querySelector(".klasor-arac").style.display = "none"; durum.textContent = "Uyarı dosyalarını (PDF ve sosyal medya görseli) aşağıdaki alana sürükleyip bırakın."; }
 }
 
 /* ---------- Uygulama olarak yükleme + bildirim ---------- */
@@ -1386,7 +1384,7 @@ async function yonlendir() {
   if (p[0] !== "giris") YENI_GIRIS = false;
   if (p[0] !== "pdf") document.body.classList.remove("pdf-modu");
   document.body.classList.toggle("kilitli", !OTURUM);
-  if (!OTURUM) { TUM = []; sonCekim = 0; document.getElementById("menu").innerHTML = ""; document.getElementById("altMenu").innerHTML = ""; return sayfaGiris(); }
+  if (!OTURUM) { TUM = []; sonCekim = 0; document.getElementById("menu").innerHTML = ""; document.getElementById("altMenu").innerHTML = ""; const kmobil = document.getElementById("kullaniciMobil"); if (kmobil) kmobil.innerHTML = ""; const yet = document.getElementById("yetki"); if (yet) yet.innerHTML = `<a href="#/giris">Yetkili girişi</a>`; return sayfaGiris(); }
   try {
     await verileriYukle();
   } catch (e) { el().innerHTML = `<p class="bos">Veriler alınamadı: ${esc(e.message)}</p>`; return; }
