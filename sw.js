@@ -1,5 +1,5 @@
 /* Service worker: uygulama gibi yükleme + anlık bildirim */
-const SURUM = "v56";
+const SURUM = "v58";
 const ONBELLEK = "arsiv-" + SURUM;
 
 self.addEventListener("install", () => self.skipWaiting());

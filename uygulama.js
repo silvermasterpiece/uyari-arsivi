@@ -36,6 +36,8 @@ const girisEposta = (v) => { v = String(v || "").trim().toLowerCase(); return v.
 const sifreDegistirir = () => ROL === "mudur" || ROL === "duzenleyen";
 Object.defineProperty(AYAR, "bugun", { get: () => new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Istanbul" }).format(new Date()) });
 const genis = () => window.matchMedia("(min-width:860px)").matches;
+// Android Chrome ve iOS, sayfa içine gömülü PDF göstermez (bozuk sayfa simgesi çıkar): oralarda önizleme yerine PDF görüntüleyici kullanılır
+const PDF_GOMULU = navigator.pdfViewerEnabled !== false && !/Android|iPhone|iPad|iPod/i.test(navigator.userAgent) && !(navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 const el = () => document.getElementById("icerik");
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -381,7 +383,7 @@ const gonderRozeti = (k) => bolgeMuduruMu() && MESAJLI.includes(k.tur) && k.gond
 function oge(k, o = {}) {
   const t = T[k.tur];
   const tarihGoster = o.tarihGoster ?? ["il", "deniz"].includes(k.tur);
-  const yeni = Date.now() - new Date(k.tarih) < 6 * 3600 * 1000 ? `<span class="rozet yeni">YENİ</span>` : "";
+  const yeni = Date.now() - new Date(k.tarih) < 2 * 3600 * 1000 ? `<span class="rozet yeni">YENİ</span>` : "";
   const etiket = k.tur === "il" ? k.il : k.tur === "deniz" && k.il ? "Deniz · " + k.il : t.ad;
   const ozet = k.metin ? `<p class="ozet">${esc(k.metin)}</p>` : "";
   return `<a class="oge t-${t.renk}" href="#/kayit/${k.id}">
@@ -412,9 +414,11 @@ const listeHtml = (l, o) => (l.length ? `<div class="liste">${l.map((k) => oge(k
 let FILTRE = "Tümü";
 function sayfaBugun() {
   const bugun = sirala(TUM.filter((k) => k.gun === AYAR.bugun));
-  const uyarilar = bugun.filter((k) => k.tur === "il" || k.tur === "deniz");
+  const uyarilar = bugun.filter((k) => k.tur === "il");
+  const denizler = bugun.filter((k) => k.tur === "deniz");
   const raporlar = bugun.filter((k) => !["il", "deniz"].includes(k.tur));
-    const cipler = ["Tümü", ...AYAR.iller, "Deniz"];
+  if (FILTRE === "Deniz") FILTRE = "Tümü";
+  const cipler = ["Tümü", ...AYAR.iller];
   const sonYuk = [...TUM].sort((a, b) => new Date(b.yuklemeZamani) - new Date(a.yuklemeZamani))[0];
   const sonSaat = sonYuk ? new Date(sonYuk.yuklemeZamani).toLocaleTimeString("tr-TR", { timeZone: "Europe/Istanbul", hour: "2-digit", minute: "2-digit" }) : "—";
   const gunKisa = new Date(AYAR.bugun + "T12:00:00+03:00").toLocaleDateString("tr-TR", { timeZone: "Europe/Istanbul", day: "numeric", month: "long", weekday: "long" });
@@ -426,12 +430,14 @@ function sayfaBugun() {
     <input class="arama" id="ara" type="search" placeholder="Ara: uyarı no, il veya metin…">
     <div id="aramaSonuc"></div>
     <div id="anaIcerik">
-      <div class="gunbaslik mobil-only"><b>${gunYaz(AYAR.bugun)}</b><span>${bugun.length} kayıt · ${uyarilar.length} uyarı · ${raporlar.length} rapor</span></div>
+      <div class="gunbaslik mobil-only"><b>${gunYaz(AYAR.bugun)}</b><span>${bugun.length} kayıt · ${uyarilar.length} uyarı · ${denizler.length} deniz · ${raporlar.length} rapor</span></div>
       <div class="iki">
         <section class="sol">
           <h2>Bugünün Uyarıları <span class="say">${uyarilar.length}</span></h2>
           <div class="cipler" id="cipler">${cipler.map((c) => `<button class="cip ${c === FILTRE ? "aktif" : ""}" data-f="${esc(c)}">${esc(c)}</button>`).join("")}</div>
           <div id="uyariListe"></div>
+          <h2 style="margin-top:22px">Bugünün Deniz Uyarıları <span class="say">${denizler.length}</span></h2>
+          ${denizler.length ? listeHtml(denizler) : `<p class="bos">Bugün deniz uyarısı yayınlanmadı.</p>`}
         </section>
         <aside class="sag">
           <h2>Bugünün Raporları <span class="say">${raporlar.length}</span></h2>
@@ -440,7 +446,7 @@ function sayfaBugun() {
       </div>
     </div>`;
   const ciz = () => {
-    const uygun = (k) => FILTRE === "Tümü" || (FILTRE === "Deniz" ? k.tur === "deniz" : k.tur === "il" && k.il === FILTRE);
+    const uygun = (k) => FILTRE === "Tümü" || k.il === FILTRE;
     const l = uyarilar.filter(uygun);
     document.getElementById("uyariListe").innerHTML = l.length ? listeHtml(l)
       : `<p class="bos">Bugün ${FILTRE === "Tümü" ? "" : esc(FILTRE) + " için "}uyarı yayınlanmadı.</p>`;
@@ -555,7 +561,7 @@ async function sayfaKayit(id) {
             <a class="dugme d-ikinci" id="pdfIndir" href="#/kayit/${k.id}" download="${esc(dosyaAdi(k))}">⬇️ İndir</a>
             <button class="dugme d-ikinci" id="paylas">📤 PDF'i Paylaş</button>
           </div>
-          <iframe class="onizleme" id="onizleme" title="PDF önizleme"></iframe>
+          ${PDF_GOMULU ? `<iframe class="onizleme" id="onizleme" title="PDF önizleme"></iframe>` : ""}
           ${k.jpeg_yol ? `<h3 class="x-bas">X Görseli</h3>
             <img class="x-gorsel" id="xGorsel" alt="${esc(k.baslik)} görseli" loading="lazy">
             <div class="dugmeler">
@@ -573,7 +579,7 @@ async function sayfaKayit(id) {
   const mesajGoster = (g) => { document.getElementById("mesajKutu").hidden = !g; document.getElementById("mesajBtn").hidden = !g; mAc.style.display = g || genis() ? "none" : ""; };
   mAc.onclick = () => mesajGoster(true);
   const pAc = document.getElementById("pdfAc");
-  if (pAc) pAc.addEventListener("click", async (ev) => { if (!genis()) { ev.preventDefault(); location.hash = "#/pdf/" + k.id; return; } if (pAc.getAttribute("href").startsWith("blob:")) return; ev.preventDefault(); const w = window.open("", "_blank"); try { const u = await pdfBlobUrl(k); if (w) w.location = u; } catch (e) { if (w) w.close(); bildir("PDF açılamadı"); } });
+  if (pAc) pAc.addEventListener("click", async (ev) => { if (!genis() || !PDF_GOMULU) { ev.preventDefault(); location.hash = "#/pdf/" + k.id; return; } if (pAc.getAttribute("href").startsWith("blob:")) return; ev.preventDefault(); const w = window.open("", "_blank"); try { const u = await pdfBlobUrl(k); if (w) w.location = u; } catch (e) { if (w) w.close(); bildir("PDF açılamadı"); } });
   if (MESAJ_ACIK === k.id) mesajGoster(true);
   MESAJ_ACIK = null;
   const yaziDegis = (d) => { tercihYaz("yazi", String(Math.min(YAZI_KADEME - 1, Math.max(0, (+tercih("yazi", "0") || 0) + d)))); yaziUygula(); };
