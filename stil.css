@@ -605,3 +605,17 @@ h2 .say{font-size:17px;font-weight:700;padding:3px 13px;min-width:30px;text-alig
 body{display:flex;flex-direction:column;min-height:100vh;min-height:100dvh}
 main{flex:1 0 auto;width:100%;box-sizing:border-box}
 .alt{flex-shrink:0}
+
+/* Gelişmiş arama (Arşiv) */
+.gelismis{background:var(--kart);border:1px solid var(--cizgi);border-radius:14px;box-shadow:var(--golge);margin:0 0 14px;padding:0}
+.gelismis>summary{cursor:pointer;padding:13px 16px;font-weight:700;color:var(--lacivert);list-style:none;display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}
+.gelismis>summary::-webkit-details-marker{display:none}
+.gelismis>summary small{font-weight:500;color:var(--soluk);font-size:12.5px}
+.ga-izgara{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:0 16px 16px}
+.ga-izgara label{display:flex;flex-direction:column;gap:4px;font-size:12.5px;font-weight:600;color:var(--soluk)}
+.ga-izgara .ga-metin{grid-column:1/-1}
+.ga-izgara .dugme{grid-column:1/-1}
+#gaSonuc{margin-bottom:14px}
+#gaSonuc .genis{margin-top:12px}
+@media (min-width:860px){ .ga-izgara{grid-template-columns:2fr 1.2fr 1fr 1fr 1fr auto;align-items:end} .ga-izgara .ga-metin{grid-column:auto} .ga-izgara .dugme{grid-column:auto;min-height:0;padding:12px 16px;font-size:15px} }
+.gun-duzen[hidden],.ga-izgara .dugme[hidden]{display:none!important}

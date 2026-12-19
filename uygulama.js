@@ -7,6 +7,7 @@ if (T.deniz) T.deniz.ilGerekli = true;                                 // deniz 
 const ilListe = (tur) => (tur === "deniz" ? AYAR.iller.filter((x) => DENIZ_ILLERI.includes(x)) : AYAR.iller);
 const ilTamam = (r) => { const t = T[r.tur]; return !!t && (!t.ilGerekli || ilListe(r.tur).includes(r.il)); };
 if (!T.olcum) T.olcum = { ad: "Ölçüm Verileri", coklu: "Ölçüm Verileri", ikon: "📈", renk: "mavi", ilGerekli: false, noGerekli: false, metin: "Not", saatli: false };
+if (!T.balikci) T.balikci = { ad: "Balıkçı Uyarısı", coklu: "Balıkçı Uyarıları", ikon: "🎣", renk: "deniz", ilGerekli: false, noGerekli: false, metin: "Not", saatli: false };   // yalnızca PDF, mesajsız
 function kurulumHatasi(metin) {
   const k = document.getElementById("icerik");
   if (k) k.innerHTML = `<div class="kart" style="border-left:4px solid #c0392b"><h3 style="margin-top:0">Site ayarı eksik</h3><p style="margin:0">${metin}</p></div>`;
@@ -496,7 +497,7 @@ function aramaliListe(baslik, yol, l) {
 
 /* ---------- Sayfa: Raporlar ---------- */
 function sayfaRaporlar() {
-  const turler = ["omgi", "sabah", "aksam", "saatlik", "olcum"];
+  const turler = ["omgi", "sabah", "aksam", "saatlik", "balikci", "olcum"];
   el().innerHTML = `<h2>Raporlar</h2><div class="izgara">${turler.map((tr) => {
     const l = TUM.filter((k) => k.tur === tr);
     const sonu = sirala(l)[0];
@@ -505,14 +506,56 @@ function sayfaRaporlar() {
   }).join("")}</div>`;
 }
 
+/* ---------- Gelişmiş arama (Arşiv): tarih aralığı, tür, il, metin — tarayıcıda çalışır, sunucuya istek yok ---------- */
+let GA = { metin: "", tur: "", il: "", bas: "", bit: "", sayfa: 1 };
+const GA_SAYFA = 40;
+const gaDolu = () => !!(GA.metin.trim() || GA.tur || GA.il || GA.bas || GA.bit);
+function gaFiltre() {
+  const s = fold(GA.metin.trim());
+  return sirala(TUM.filter((k) => (!GA.tur || k.tur === GA.tur) && (!GA.il || k.il === GA.il) && (!GA.bas || k.gun >= GA.bas) && (!GA.bit || k.gun <= GA.bit)
+    && (!s || fold(`${k.baslik} ${k.no} ${k.il} ${k.metin || ""}`).includes(s))));
+}
+function gaCiz() {
+  const kutu = document.getElementById("gaSonuc"), gun = document.querySelector(".gun-duzen");
+  if (!kutu) return;
+  const dolu = gaDolu();
+  document.getElementById("gaTemizle").hidden = !dolu;
+  if (gun) gun.hidden = dolu;
+  if (!dolu) { kutu.innerHTML = ""; return; }
+  const l = gaFiltre(), goster = l.slice(0, GA.sayfa * GA_SAYFA);
+  kutu.innerHTML = `<div class="gunbaslik"><b>Arama sonucu</b><span>${l.length} kayıt</span></div>${l.length ? listeHtml(goster) : `<p class="bos">Bu ölçütlere uyan kayıt bulunamadı.</p>`}
+    ${l.length > goster.length ? `<button class="dugme d-ikinci genis" id="gaDaha">Daha fazla göster (${l.length - goster.length} kayıt daha)</button>` : ""}`;
+  const d = document.getElementById("gaDaha"); if (d) d.onclick = () => { GA.sayfa++; gaCiz(); };
+}
+function gaKur() {
+  const al = (id) => document.getElementById(id);
+  [["gaMetin", "metin"], ["gaTur", "tur"], ["gaIl", "il"], ["gaBas", "bas"], ["gaBit", "bit"]].forEach(([id, ad]) => {
+    const e = al(id); e.value = GA[ad];
+    e.oninput = e.onchange = () => { GA[ad] = e.value; GA.sayfa = 1; gaCiz(); };
+  });
+  al("gaTemizle").onclick = () => { GA = { metin: "", tur: "", il: "", bas: "", bit: "", sayfa: 1 }; ["gaMetin", "gaTur", "gaIl", "gaBas", "gaBit"].forEach((id) => (al(id).value = "")); gaCiz(); };
+  gaCiz();
+}
+
 /* ---------- Sayfa: Günlük arşiv ---------- */
 function sayfaGun(gun) {
   const g = gun || AYAR.bugun;
   const l = sirala(TUM.filter((k) => k.gun === g));
-  const grup = [["il", "İl Uyarıları"], ["deniz", "Deniz Uyarıları"], ["omgi", "OMGİ Kontrol"], ["sabah", "Sabah Raporu"], ["aksam", "Akşam Raporu"], ["saatlik", "Saatlik Raporlar"], ["olcum", "Ölçüm Verileri"]];
+  const grup = [["il", "İl Uyarıları"], ["deniz", "Deniz Uyarıları"], ["omgi", "OMGİ Kontrol"], ["sabah", "Sabah Raporu"], ["aksam", "Akşam Raporu"], ["saatlik", "Saatlik Raporlar"], ["balikci", "Balıkçı Uyarıları"], ["olcum", "Ölçüm Verileri"]];
   const sayi = {}; TUM.forEach((k) => (sayi[k.gun] = (sayi[k.gun] || 0) + 1));
   const gunler = Object.keys(sayi).sort().reverse().slice(0, 14);
   el().innerHTML = `<h2>Arşiv</h2>
+    <details class="gelismis" ${gaDolu() ? "open" : ""}><summary>🔎 Gelişmiş arama <small>tarih aralığı · tür · il · metin</small></summary>
+      <div class="ga-izgara">
+        <label class="ga-metin">Numara / metin<input id="gaMetin" type="search" placeholder="Örn. 164 veya fırtına"></label>
+        <label>Tür<select id="gaTur"><option value="">Tüm türler</option>${Object.entries(T).map(([k, v]) => `<option value="${k}">${v.ikon} ${esc(v.ad)}</option>`).join("")}</select></label>
+        <label>İl<select id="gaIl"><option value="">Tüm iller</option>${AYAR.iller.map((x) => `<option>${esc(x)}</option>`).join("")}</select></label>
+        <label>Başlangıç<input type="date" id="gaBas" max="${AYAR.bugun}"></label>
+        <label>Bitiş<input type="date" id="gaBit" max="${AYAR.bugun}"></label>
+        <button type="button" class="dugme d-ikinci" id="gaTemizle" hidden>✕ Temizle</button>
+      </div>
+    </details>
+    <div id="gaSonuc"></div>
     <div class="gun-duzen">
       <aside class="gun-yan">
         <label for="gunSec">Tarih seçin</label><input type="date" id="gunSec" value="${g}" max="${AYAR.bugun}">
@@ -527,6 +570,7 @@ function sayfaGun(gun) {
       </section>
     </div>`;
   document.getElementById("gunSec").onchange = (e) => { if (e.target.value) location.hash = "#/gun/" + e.target.value; };
+  gaKur();
 }
 
 /* ---------- Sayfa: Kayıt detayı ---------- */
@@ -883,6 +927,7 @@ function dosyaTahmin(ad, sonDegisim) {
   const base = ad.replace(/\.pdf$/i, ""), f = fold(base);
   let tur = "", il = AYAR.iller[0];
   if (f.includes("olcum")) tur = "olcum";
+  else if (f.includes("balikci")) tur = "balikci";
   else if (f.includes("deniz")) tur = "deniz";
   else if (f.includes("omgi")) tur = "omgi";
   else if (f.includes("saatlik")) tur = "saatlik";
@@ -971,6 +1016,7 @@ function icerikTahmin(yazi, g, ad) {
   // Tür: PDF'in kendi başlığı belirleyicidir ("DENİZ UYARISI"; il uyarılarında Kar Yağışı, Kuvvetli Rüzgar vb. yazar)
   let yTur = "";
   if (/olcum/.test(baslik)) yTur = "olcum";
+  else if (/balikci\s*uyari/.test(baslik)) yTur = "balikci";
   else if (/deniz\s*uyari/.test(f)) yTur = "deniz";            // PDF metninde "DENİZ UYARISI" başlığı sayfanın sonunda gelebilir: tüm sayfa taranır
   else if (/omgi/.test(baslik)) yTur = "omgi";
   else if (/saatlik/.test(baslik)) yTur = "saatlik";
