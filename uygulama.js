@@ -34,7 +34,8 @@ let OTURUM = null;                       // giriş yapmış kullanıcı
 let ROL = null;                          // "yukleyen" | "mudur" | "duzenleyen" | null (sunucu belirler)
 const EPOSTA_ALAN = "mgm.gov.tr";        // girişte yalnızca kullanıcı adı yazılınca eklenir
 const girisEposta = (v) => { v = String(v || "").trim().toLowerCase(); return v.includes("@") ? v : v + "@" + EPOSTA_ALAN; };
-const sifreDegistirir = () => ROL === "mudur" || ROL === "duzenleyen";
+const KENDI_SIFRE = ["ilknuryorukoglu@" + EPOSTA_ALAN, "ibrahimtemizgul@" + EPOSTA_ALAN];   // izleme hesabı olup kendi şifresini değiştirebilenler
+const sifreDegistirir = () => ROL === "mudur" || ROL === "duzenleyen" || (!!OTURUM && KENDI_SIFRE.includes(String(OTURUM.email || "").toLowerCase()));
 Object.defineProperty(AYAR, "bugun", { get: () => new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Istanbul" }).format(new Date()) });
 const genis = () => window.matchMedia("(min-width:860px)").matches;
 // Android Chrome ve iOS, sayfa içine gömülü PDF göstermez (bozuk sayfa simgesi çıkar): oralarda önizleme yerine PDF görüntüleyici kullanılır
@@ -1154,6 +1155,12 @@ function sayfaKlasor() {
     if (kalan.length === 1 && bosluk.length === 1) { bosluk[0].gorsel = await kalan[0].al(); bosluk[0].gorselAd = kalan[0].ad; }   // adı tutmayan tek görsel, görselsiz tek uyarıya
     durum.textContent = !pdfler.length ? (gorselListe.length ? "Görsel bırakıldı; eklemek için uyarının 🖼️ düğmesine basın." : "Seçilenler arasında PDF yok.")
       : kalan.length > 1 ? `${kalan.length} görselin adı PDF'lerle eşleşmedi: ilgili uyarıda “🖼️ X görseli ekle”ye basıp seçin.` : "";
+    const varOlan = D.satirlar.filter((r) => r.zatenVar && r.durum !== "tamam");
+    if (pdfler.length && varOlan.length && !D.satirlar.some((r) => !r.zatenVar && r.durum !== "tamam")) {   // bırakılanların hepsi zaten sitede
+      const adlar = varOlan.slice(0, 3).map((r) => "“" + r.ad.replace(/\.pdf$/i, "") + "”").join(", ") + (varOlan.length > 3 ? ` ve ${varOlan.length - 3} dosya daha` : "");
+      durum.textContent = `⚠️ Bu dosya${varOlan.length > 1 ? "lar" : ""} sitede zaten yüklü: ${adlar}.` + (gorselListe.length ? " Bırakılan görseller yüklü uyarılara eklenmez." : "");
+      eskiGoster = true;
+    }
     ciz();
   };
 
@@ -1516,7 +1523,7 @@ setInterval(() => {
 }, 60000);
 
 /* ---------- Yükleme hesabı (web): müdür onayları tamamlanınca ses + baloncuk ---------- */
-const TAMAM_ONAY = new Set(); let ONAY_ILK = true, SES_BAGLAM = null, ONAY_MESGUL = false;
+const TAMAM_ONAY = new Set(); let ONAY_ILK = true, SES_BAGLAM = null, ONAY_MESGUL = false, ONAY_IMZA = "";
 const sesHazirla = () => { try { SES_BAGLAM = SES_BAGLAM || new (window.AudioContext || window.webkitAudioContext)(); if (SES_BAGLAM.state === "suspended") SES_BAGLAM.resume(); } catch {} };
 ["pointerdown", "keydown"].forEach((a) => document.addEventListener(a, sesHazirla, { once: true }));
 function onaySesi() {            // kısa, iki notalı zil sesi (ses dosyası gerekmez)
@@ -1547,9 +1554,17 @@ async function onayKontrol() {
     const tamam = new Set(Object.keys(m).filter((id) => yon.every((y) => m[id].has(y.eposta.toLowerCase()))));
     const yeniler = [...tamam].filter((id) => !TAMAM_ONAY.has(id));
     TAMAM_ONAY.clear(); tamam.forEach((id) => TAMAM_ONAY.add(id));
+    const imza = Object.keys(m).sort().map((id) => id + ":" + [...m[id]].sort().join(",")).join("|");   // kim onayladı: her değişiklikte farklı olur
+    const imzaDegisti = !ONAY_ILK && imza !== ONAY_IMZA; ONAY_IMZA = imza;
     if (ONAY_ILK) { ONAY_ILK = false; return; }                 // ilk okuma yalnızca başlangıç durumudur
+    if (!yeniler.length && !imzaDegisti) return;
+    await verileriYukle(true);                                    // listeler güncel kalsın
+    if (imzaDegisti) {                                            // bir müdür onayladı: Onay / Bugün ekranı yenilemeden güncellensin (yazı yazarken dokunma)
+      const odak = document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
+      const h = location.hash.replace(/^#\/?/, "").split("/")[0];
+      if (!odak && (h === "onay" || h === "")) { const y = window.scrollY; menuCiz(); await yonlendir(); window.scrollTo(0, y); }
+    }
     if (!yeniler.length) return;
-    await verileriYukle(true);                                    // listeler güncel kalsın (ekran yeniden çizilmez)
     if (!(await bildirimAcikMi())) return;
     const adlar = yeniler.map((id) => TUM.find((k) => k.id === id)).filter((k) => k && ONAYLI_TURLER.includes(k.tur)).map((k) => k.baslik);
     if (!adlar.length) return;
