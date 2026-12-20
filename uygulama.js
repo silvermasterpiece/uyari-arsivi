@@ -1400,10 +1400,11 @@ async function bildirimAc() {
   if (izin !== "granted") throw new Error("Bildirim izni verilmedi.");
   const sub = (await reg.pushManager.getSubscription()) || (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToU8(window.VAPID_PUBLIC_KEY) }));
   await abonelikKaydet(sub);
+  tercihYaz("bildirimKapali", "0");
 }
 async function bildirimKapat() {
   const reg = await navigator.serviceWorker.ready, sub = await reg.pushManager.getSubscription();
-  tercihYaz("bildirimGeriAc", "0");
+  tercihYaz("bildirimGeriAc", "0"); tercihYaz("bildirimKapali", "1");
   if (sub) { try { await sb.rpc("abonelik_sil", { p_endpoint: sub.endpoint }); } catch {} await sub.unsubscribe(); }       // sunucudaki kayıt, ilk başarısız gönderimde kendiliğinden temizlenir
 }
 // Bildirim yalnızca oturum açıkken: çıkışta bu cihazın aboneliği silinir, aynı cihazda yeniden girişte kendiliğinden açılır
@@ -1423,6 +1424,14 @@ async function cikisYap() {
 }
 async function girisBildirimAc() {
   try {
+    // Kendini onarma: izin verilmişse ve kullanıcı bildirimi bilerek kapatmadıysa, abonelik tarayıcıda yoksa yeniden alınır,
+    // varsa sunucudaki kaydın duruyor olduğundan emin olunur (tarayıcı aboneliği yenilediğinde ya da sunucu geçersiz sayıp sildiğinde bildirim kesilmesin)
+    if (tercih("bildirimGeriAc", "0") !== "1" && tercih("bildirimKapali", "0") !== "1" && pushDestegi() && Notification.permission === "granted") {
+      const reg0 = await navigator.serviceWorker.ready;
+      const sub0 = (await reg0.pushManager.getSubscription()) || (await reg0.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToU8(window.VAPID_PUBLIC_KEY) }));
+      await abonelikKaydet(sub0);
+      return;
+    }
     if (tercih("bildirimGeriAc", "0") !== "1" || !pushDestegi() || Notification.permission !== "granted") return;
     const reg = await navigator.serviceWorker.ready;
     const sub = (await reg.pushManager.getSubscription()) || (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToU8(window.VAPID_PUBLIC_KEY) }));
