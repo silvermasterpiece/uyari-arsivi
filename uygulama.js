@@ -1492,6 +1492,13 @@ async function yonlendir() {
   }
 }
 window.addEventListener("hashchange", yonlendir);
+// Menüdeki "＋ Yükle"ye basınca: yüklenmiş / sitede zaten olan satırlar temizlenir, boş sürükle-bırak ekranı gelir (bekleyen dosyalar kalır)
+document.addEventListener("click", (e) => {
+  const a = e.target.closest && e.target.closest("a.ykl");
+  if (!a || !KLASOR_D) return;
+  KLASOR_D.satirlar = KLASOR_D.satirlar.filter((r) => r.durum !== "tamam" && !r.zatenVar);
+  if (location.hash.startsWith("#/klasor") || location.hash.startsWith("#/yukle")) { if (!location.hash.startsWith("#/klasor")) return; e.preventDefault(); yonlendir(); }
+});
 window.addEventListener("resize", (() => { let w = genis(); return () => { if (genis() !== w) { w = genis(); yonlendir().catch(() => {}); } }; })());
 setInterval(() => {
   const ana = !location.hash || location.hash === "#/";
