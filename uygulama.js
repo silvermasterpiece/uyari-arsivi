@@ -8,6 +8,10 @@ const ilListe = (tur) => (tur === "deniz" ? AYAR.iller.filter((x) => DENIZ_ILLER
 const ilTamam = (r) => { const t = T[r.tur]; return !!t && (!t.ilGerekli || ilListe(r.tur).includes(r.il)); };
 if (!T.olcum) T.olcum = { ad: "Ölçüm Verileri", coklu: "Ölçüm Verileri", ikon: "📈", renk: "mavi", ilGerekli: false, noGerekli: false, metin: "Not", saatli: false };
 if (!T.balikci) T.balikci = { ad: "Balıkçı Uyarısı", coklu: "Balıkçı Uyarıları", ikon: "🎣", renk: "deniz", ilGerekli: false, noGerekli: false, metin: "Not", saatli: false };   // yalnızca PDF, mesajsız
+// Bilgi Notu, Kurum Yazısı, Meteorolojik Değerlendirme (rapor türleri, yalnızca PDF, mesajsız)
+if (!T.bilgi) T.bilgi = { ad: "Bilgi Notu", coklu: "Bilgi Notları", ikon: "📝", renk: "mor", ilGerekli: false, noGerekli: false, metin: "Vali Mesajı", saatli: false };
+if (!T.kurum) T.kurum = { ad: "Kurum Yazısı", coklu: "Kurum Yazıları", ikon: "🏛️", renk: "lacivert", ilGerekli: false, noGerekli: false, metin: "Vali Mesajı", saatli: false };
+if (!T.degerlendirme) T.degerlendirme = { ad: "Meteorolojik Değerlendirme", coklu: "Meteorolojik Değerlendirmeler", ikon: "🌦️", renk: "amber", ilGerekli: false, noGerekli: false, metin: "Vali Mesajı", saatli: false };
 function kurulumHatasi(metin) {
   const k = document.getElementById("icerik");
   if (k) k.innerHTML = `<div class="kart" style="border-left:4px solid #c0392b"><h3 style="margin-top:0">Site ayarı eksik</h3><p style="margin:0">${metin}</p></div>`;
@@ -381,7 +385,7 @@ function menuCiz() {
 
 /* ---------- Liste öğesi ---------- */
 const onayRozeti = (k) => !ONAYLI_TURLER.includes(k.tur) ? "" : tamOnay(k) ? `<span class="rozet onay">✅ Onaylandı</span>` : `<span class="rozet bekle">⏳ Onay bekliyor${onaySayisi(k) ? ` · ${onaySayisi(k)}/${yonListe().length}` : ""}</span>`;
-const gonderRozeti = (k) => bolgeMuduruMu() && MESAJLI.includes(k.tur) && k.gonderim ? `<span class="rozet gonder">📨 Gönderildi</span>` : "";
+const gonderRozeti = (k) => bolgeMuduruMu() && GONDERILEBILIR.includes(k.tur) && k.gonderim ? `<span class="rozet gonder">📨 Gönderildi</span>` : "";
 function oge(k, o = {}) {
   const t = T[k.tur];
   const tarihGoster = o.tarihGoster ?? ["il", "deniz"].includes(k.tur);
@@ -394,7 +398,9 @@ function oge(k, o = {}) {
       <div class="rozetler">${yeni}${onayRozeti(k)}${gonderRozeti(k)}<span class="rozet tur">${esc(etiket)}</span></div>
     </div>${ozet}${MESAJLI.includes(k.tur) ? `<span class="mesaj-chip" data-id="${k.id}" role="button">📂 ${["Mesaj", "PDF", k.jpeg_yol ? "X görseli" : ""].filter(Boolean).join(" · ")}</span>` : ""}</a>`;
 }
-const MESAJLI = ["il", "deniz", "saatlik"];
+const MESAJLI = ["il", "deniz", "saatlik", "bilgi", "kurum", "degerlendirme"];
+const OPSIYONEL = ["bilgi", "kurum", "degerlendirme"];     // Vali Mesajı isteğe bağlı: boşsa uyarı çıkmaz
+const GONDERILEBILIR = MESAJLI;                              // "Valiliğe gönderildi" işareti (Bölge Müdürü) mesajlı tüm türlerde
 const GORSELLI = ["il", "deniz"];      // X (Twitter) görseli yalnızca uyarılarda olur, raporlarda yoktur
 const gorselAdi = (k) => k.baslik.replace(/[^\p{L}\p{N} ._-]/gu, "").trim() + (/\.png$/i.test(k.jpeg_yol || "") ? ".png" : ".jpg");
 const xMetni = (k) => k.baslik;
@@ -498,7 +504,7 @@ function aramaliListe(baslik, yol, l) {
 
 /* ---------- Sayfa: Raporlar ---------- */
 function sayfaRaporlar() {
-  const turler = ["omgi", "sabah", "aksam", "saatlik", "balikci", "olcum"];
+  const turler = ["omgi", "sabah", "aksam", "saatlik", "balikci", "olcum", "bilgi", "kurum", "degerlendirme"];
   el().innerHTML = `<h2>Raporlar</h2><div class="izgara">${turler.map((tr) => {
     const l = TUM.filter((k) => k.tur === tr);
     const sonu = sirala(l)[0];
@@ -542,7 +548,7 @@ function gaKur() {
 function sayfaGun(gun) {
   const g = gun || AYAR.bugun;
   const l = sirala(TUM.filter((k) => k.gun === g));
-  const grup = [["il", "İl Uyarıları"], ["deniz", "Deniz Uyarıları"], ["omgi", "OMGİ Kontrol"], ["sabah", "Sabah Raporu"], ["aksam", "Akşam Raporu"], ["saatlik", "Saatlik Raporlar"], ["balikci", "Balıkçı Uyarıları"], ["olcum", "Ölçüm Verileri"]];
+  const grup = [["il", "İl Uyarıları"], ["deniz", "Deniz Uyarıları"], ["omgi", "OMGİ Kontrol"], ["sabah", "Sabah Raporu"], ["aksam", "Akşam Raporu"], ["saatlik", "Saatlik Raporlar"], ["balikci", "Balıkçı Uyarıları"], ["olcum", "Ölçüm Verileri"], ["bilgi", "Bilgi Notları"], ["kurum", "Kurum Yazıları"], ["degerlendirme", "Meteorolojik Değerlendirmeler"]];
   const sayi = {}; TUM.forEach((k) => (sayi[k.gun] = (sayi[k.gun] || 0) + 1));
   const gunler = Object.keys(sayi).sort().reverse().slice(0, 14);
   el().innerHTML = `<h2>Arşiv</h2>
@@ -592,7 +598,7 @@ async function sayfaKayit(id) {
           <div id="mesajKutu" ${genis() ? "" : "hidden"}>
           <div class="metin-bas"><span class="metin-etiket">💬 ${esc(t.metin)}</span><span class="yazi-dugme"><button type="button" class="dugme d-ikinci" id="yaziK" aria-label="Yazıyı küçült">A−</button><button type="button" class="dugme d-ikinci" id="yaziB" aria-label="Yazıyı büyüt">A+</button></span></div>
           <div class="metin ${k.metin ? "" : "bosmetin"}" id="metin">${k.metin ? esc(k.metin) : "Bu kayıt için metin girilmemiş."}</div></div>
-          ${bolgeMuduruMu() && MESAJLI.includes(k.tur) ? `<div class="gonder-panel ${k.gonderim ? "tamam" : ""}"><span>${k.gonderim ? `📨 Valiliğe gönderildi · ${tarihYaz(k.gonderim.zaman)}` : "📨 Valiliğe gönderilmedi"}</span>${k.gonderim ? `<button class="dugme d-ikinci kucuk" id="gonderGeri">↩ Kaldır</button>` : `<button class="dugme d-ana kucuk gonder-dugme" id="gonderVer">📨 Gönderildi olarak işaretle</button>`}</div>` : ""}
+          ${bolgeMuduruMu() && GONDERILEBILIR.includes(k.tur) ? `<div class="gonder-panel ${k.gonderim ? "tamam" : ""}"><span>${k.gonderim ? `📨 Valiliğe gönderildi · ${tarihYaz(k.gonderim.zaman)}` : "📨 Valiliğe gönderilmedi"}</span>${k.gonderim ? `<button class="dugme d-ikinci kucuk" id="gonderGeri">↩ Kaldır</button>` : `<button class="dugme d-ana kucuk gonder-dugme" id="gonderVer">📨 Gönderildi olarak işaretle</button>`}</div>` : ""}
           ${ONAYLI_TURLER.includes(k.tur) ? `<div class="onay-panel"><div class="onay-panel-bas">Müdür onayları <b>${onaySayisi(k)} / ${onaycilar().length}</b></div>${onayHucreleri(k, true)}</div>` : ""}
           <div class="dugmeler" id="mesajBtn" ${genis() ? "" : "hidden"} style="margin-top:12px">
             ${k.metin ? `<button class="dugme d-ana" id="kopyalaMetin">📋 Metni Kopyala</button>` : ""}
@@ -869,7 +875,7 @@ function sayfaYukle() {
     {   // yüklemeden önce onay
       const ilD = T[tur.value].ilGerekli ? document.getElementById("il").value : "", noD = T[tur.value].noGerekli ? document.getElementById("no").value.trim() : "";
       const ad = tur.value === "il" ? `${noD || "?"} Nolu ${ilD} Uyarısı` : tur.value === "deniz" ? `${noD || "?"} Nolu ${ilD} Deniz Uyarısı` : T[tur.value].ad;
-      const bosMetin = MESAJLI.includes(tur.value) && !document.getElementById("metin").value.trim();
+      const bosMetin = MESAJLI.includes(tur.value) && !OPSIYONEL.includes(tur.value) && !document.getElementById("metin").value.trim();
       const html = `<p>Bu kayıt yüklenecek ve bildirim gönderilecek. Onaylıyor musunuz?</p><div class="baloncuklar"><span class="baloncuk ${bosMetin ? "uyari" : ""}">${T[tur.value].ikon} ${esc(ad)}${bosMetin ? " · ⚠️ Vali Mesajı boş" : ""}</span></div>`;
       const sn = siraNotu([{ tur: tur.value, no: noD, tarih: document.getElementById("tarih").value }]);
       if (!(await onayKutusu(html + sn, "⬆️ Evet, yükle", "Vazgeç", true))) return;
@@ -929,6 +935,9 @@ function dosyaTahmin(ad, sonDegisim) {
   let tur = "", il = AYAR.iller[0];
   if (f.includes("olcum")) tur = "olcum";
   else if (f.includes("balikci")) tur = "balikci";
+  else if (/bilgi[\s_.\-]*not/.test(f)) tur = "bilgi";
+  else if (/kurum[\s_.\-]*yaz/.test(f)) tur = "kurum";
+  else if (/degerlendirme/.test(f)) tur = "degerlendirme";
   else if (f.includes("deniz")) tur = "deniz";
   else if (f.includes("omgi")) tur = "omgi";
   else if (f.includes("saatlik")) tur = "saatlik";
@@ -1018,6 +1027,9 @@ function icerikTahmin(yazi, g, ad) {
   let yTur = "";
   if (/olcum/.test(baslik)) yTur = "olcum";
   else if (/balikci\s*uyari/.test(baslik)) yTur = "balikci";
+  else if (/bilgi\s*notu/.test(baslik)) yTur = "bilgi";
+  else if (/kurum\s*yazi/.test(baslik)) yTur = "kurum";
+  else if (/meteorolojik\s*degerlendirme/.test(baslik)) yTur = "degerlendirme";
   else if (/deniz\s*uyari/.test(f)) yTur = "deniz";            // PDF metninde "DENİZ UYARISI" başlığı sayfanın sonunda gelebilir: tüm sayfa taranır
   else if (/omgi/.test(baslik)) yTur = "omgi";
   else if (/saatlik/.test(baslik)) yTur = "saatlik";
@@ -1234,7 +1246,7 @@ function sayfaKlasor() {
   }
   async function yukle(liste, sor) {
     if (!liste.length || mesgul) return;
-    const bos = (r) => MESAJLI.includes(r.tur) && !String(r.metin || "").trim();
+    const bos = (r) => MESAJLI.includes(r.tur) && !OPSIYONEL.includes(r.tur) && !String(r.metin || "").trim();
     if (sor || liste.some(bos)) {
       const n = liste.filter(bos).length;
       const html = `<p>${liste.length === 1 ? "Bu dosya" : `Bu ${liste.length} dosya`} yüklenecek ve bildirim gönderilecek. Onaylıyor musunuz?</p>
