@@ -200,7 +200,7 @@ function hataMetni(e) {
   if (/Failed to fetch|NetworkError|Load failed/i.test(m)) return "Sunucuya ulaşılamadı. İnternet bağlantısını kontrol edin.";
   return m || "İşlem tamamlanamadı.";
 }
-let sonCekim = 0, ONAY = {}, GONDER = {};
+let sonCekim = 0, ONAY = {}, GONDER = {}, XPAY = {};
 async function tumunuAl(tablo, sira) {
   const l = [];
   for (let bas = 0; ; bas += 1000) {
@@ -227,7 +227,10 @@ async function verileriYukle(zorla) {
   // "Gönderildi" kayıtları yalnızca Bölge Müdürüne gelir (sunucu diğerlerine boş döner)
   GONDER = {};
   if (bolgeMuduruMu()) { const g = await tumunuAl("gonderimler", "kayit_id"); (g || []).forEach((x) => { GONDER[x.kayit_id] = x; }); }
-  TUM = hepsi.map((k) => ({ ...k, onaylar: ONAY[k.id] || {}, gonderim: GONDER[k.id] || null, yuklemeZamani: k.yukleme_zamani, il: k.il || "", no: k.no || "", metin: MESAJLI.includes(k.tur) ? temizMetin(k.metin) : "", baslik: baslikUret(k), gun: gunAl(k.tarih), saat: saatAl(k.tarih) }));
+  // "X'te paylaşıldı" kayıtları yalnızca düzenleyen hesaba (muratileri) gelir
+  XPAY = {};
+  if (ROL === "duzenleyen") { const g = await tumunuAl("x_paylasimlar", "kayit_id"); (g || []).forEach((x) => { XPAY[x.kayit_id] = x; }); }
+  TUM = hepsi.map((k) => ({ ...k, onaylar: ONAY[k.id] || {}, gonderim: GONDER[k.id] || null, xpay: XPAY[k.id] || null, yuklemeZamani: k.yukleme_zamani, il: k.il || "", no: k.no || "", metin: MESAJLI.includes(k.tur) ? temizMetin(k.metin) : "", baslik: baslikUret(k), gun: gunAl(k.tarih), saat: saatAl(k.tarih) }));
   sonCekim = Date.now();
   document.getElementById("mkurum").textContent = AYAR.kisaAd;
   document.getElementById("fkurum").textContent = AYAR.kurumAdi;
@@ -266,6 +269,10 @@ async function oturumGuncelle(user) {
 }
 async function kayitGonderildi(id, durum) {
   const { error } = await sb.rpc("kayit_gonderildi", { p_id: id, p_durum: durum });
+  if (error) throw new Error(hataMetni(error));
+}
+async function kayitXPaylasildi(id, durum) {
+  const { error } = await sb.rpc("kayit_x_paylasildi", { p_id: id, p_durum: durum });
   if (error) throw new Error(hataMetni(error));
 }
 async function kayitOnayla(id, onay) {
@@ -391,6 +398,7 @@ function menuCiz() {
 
 /* ---------- Liste öğesi ---------- */
 const onayRozeti = (k) => !ONAYLI_TURLER.includes(k.tur) ? "" : tamOnay(k) ? `<span class="rozet onay">✅ Onaylandı</span>` : `<span class="rozet bekle">⏳ Onay bekliyor${onaySayisi(k) ? ` · ${onaySayisi(k)}/${yonListe().length}` : ""}</span>`;
+const xRozeti = (k) => ROL === "duzenleyen" && k.xpay ? `<span class="rozet xpay">𝕏 Paylaşıldı</span>` : "";
 const gonderRozeti = (k) => bolgeMuduruMu() && GONDERILEBILIR.includes(k.tur) && k.gonderim ? `<span class="rozet gonder">📨 Gönderildi</span>` : "";
 function oge(k, o = {}) {
   const t = T[k.tur];
@@ -401,7 +409,7 @@ function oge(k, o = {}) {
   return `<a class="oge t-${t.renk}" href="#/kayit/${k.id}">
     <div class="sira">
       <div><b>${esc(k.baslik)}</b>${tarihGoster ? `<span class="zaman">${tarihYaz(k.tarih)}</span>` : ""}</div>
-      <div class="rozetler">${yeni}${onayRozeti(k)}${gonderRozeti(k)}<span class="rozet tur">${esc(etiket)}</span></div>
+      <div class="rozetler">${yeni}${onayRozeti(k)}${gonderRozeti(k)}${xRozeti(k)}<span class="rozet tur">${esc(etiket)}</span></div>
     </div>${ozet}${MESAJLI.includes(k.tur) ? `<span class="mesaj-chip" data-id="${k.id}" role="button">📂 ${["Mesaj", "PDF", k.jpeg_yol ? "X görseli" : ""].filter(Boolean).join(" · ")}</span>` : ""}</a>`;
 }
 const MESAJLI = ["il", "deniz", "saatlik", "bilgi", "kurum", "degerlendirme"];
@@ -613,6 +621,7 @@ async function sayfaKayit(id) {
           <div class="metin-bas"><span class="metin-etiket">💬 ${esc(t.metin)}</span><span class="yazi-dugme"><button type="button" class="dugme d-ikinci" id="yaziK" aria-label="Yazıyı küçült">A−</button><button type="button" class="dugme d-ikinci" id="yaziB" aria-label="Yazıyı büyüt">A+</button></span></div>
           <div class="metin ${k.metin ? "" : "bosmetin"}" id="metin">${k.metin ? esc(k.metin) : "Bu kayıt için metin girilmemiş."}</div></div>
           ${bolgeMuduruMu() && GONDERILEBILIR.includes(k.tur) ? `<div class="gonder-panel ${k.gonderim ? "tamam" : ""}"><span>${k.gonderim ? `📨 Valiliğe gönderildi · ${tarihYaz(k.gonderim.zaman)}` : "📨 Valiliğe gönderilmedi"}</span>${k.gonderim ? `<button class="dugme d-ikinci kucuk" id="gonderGeri">↩ Kaldır</button>` : `<button class="dugme d-ana kucuk gonder-dugme" id="gonderVer">📨 Gönderildi olarak işaretle</button>`}</div>` : ""}
+          ${ROL === "duzenleyen" ? `<div class="gonder-panel ${k.xpay ? "tamam" : ""}"><span>${k.xpay ? `𝕏 X'te paylaşıldı · ${tarihYaz(k.xpay.zaman)}` : "𝕏 X'te paylaşılmadı"}</span>${k.xpay ? `<button class="dugme d-ikinci kucuk" id="xGeri">↩ Kaldır</button>` : `<button class="dugme d-ana kucuk gonder-dugme" id="xVer">𝕏 X'te paylaşıldı olarak işaretle</button>`}</div>` : ""}
           ${ONAYLI_TURLER.includes(k.tur) ? `<div class="onay-panel"><div class="onay-panel-bas">Müdür onayları <b>${onaySayisi(k)} / ${onaycilar().length}</b></div>${onayHucreleri(k, true)}</div>` : ""}
           <div class="dugmeler" id="mesajBtn" ${genis() ? "" : "hidden"} style="margin-top:12px">
             ${k.metin ? `<button class="dugme d-ana" id="kopyalaMetin">📋 Metni Kopyala</button>` : ""}
@@ -704,6 +713,15 @@ async function sayfaKayit(id) {
   };
   { const mb = document.getElementById("mailHazirla");
     if (mb) mb.onclick = async () => { mb.disabled = true; try { await mailHazirla(k); } catch (e) { durum.innerHTML = `<span class="hata">${esc(e.message)}</span>`; } mb.disabled = false; }; }
+  for (const [bid, deger] of [["xVer", true], ["xGeri", false]]) {
+    const b = document.getElementById(bid);
+    if (b) b.onclick = async () => {
+      if (!deger && !(await onayKutusu("X'te paylaşıldı işareti kaldırılsın mı?"))) return;
+      b.disabled = true;
+      try { await kayitXPaylasildi(k.id, deger); await yenile(); sayfaKayit(id); bildir(deger ? "X'te paylaşıldı olarak işaretlendi" : "İşaret kaldırıldı"); }
+      catch (e) { durum.innerHTML = `<span class="hata">${esc(e.message)}</span>`; b.disabled = false; }
+    };
+  }
   for (const [bid, deger] of [["gonderVer", true], ["gonderGeri", false]]) {
     const b = document.getElementById(bid);
     if (b) b.onclick = async () => {

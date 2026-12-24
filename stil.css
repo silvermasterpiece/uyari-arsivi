@@ -426,6 +426,8 @@ html[data-tema="koyu"] .mbaslik b,html[data-tema="koyu"] .mbaslik small{color:#f
 .vm-alan textarea{width:100%;box-sizing:border-box;padding:10px;font-size:15px;border:2px solid var(--mavi,#1f6fb2);border-radius:10px;font-family:inherit;resize:vertical}
 
 .rozet.gonder{background:#e1ecfb;color:#1b4f9c}
+.rozet.xpay{background:#e9e9ee;color:#222}
+html[data-tema="koyu"] .rozet.xpay{background:#2a2a33;color:#e6e6ee}
 .sifre-link{margin-left:8px;text-decoration:none;font-size:16px}
 html[data-tema="koyu"] .rozet.gonder{background:#183050;color:#8ebcf5}
 
