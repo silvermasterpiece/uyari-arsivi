@@ -621,7 +621,7 @@ async function sayfaKayit(id) {
           <div class="metin-bas"><span class="metin-etiket">💬 ${esc(t.metin)}</span><span class="yazi-dugme"><button type="button" class="dugme d-ikinci" id="yaziK" aria-label="Yazıyı küçült">A−</button><button type="button" class="dugme d-ikinci" id="yaziB" aria-label="Yazıyı büyüt">A+</button></span></div>
           <div class="metin ${k.metin ? "" : "bosmetin"}" id="metin">${k.metin ? esc(k.metin) : "Bu kayıt için metin girilmemiş."}</div></div>
           ${bolgeMuduruMu() && GONDERILEBILIR.includes(k.tur) ? `<div class="gonder-panel ${k.gonderim ? "tamam" : ""}"><span>${k.gonderim ? `📨 Valiliğe gönderildi · ${tarihYaz(k.gonderim.zaman)}` : "📨 Valiliğe gönderilmedi"}</span>${k.gonderim ? `<button class="dugme d-ikinci kucuk" id="gonderGeri">↩ Kaldır</button>` : `<button class="dugme d-ana kucuk gonder-dugme" id="gonderVer">📨 Gönderildi olarak işaretle</button>`}</div>` : ""}
-          ${ROL === "duzenleyen" ? `<div class="gonder-panel ${k.xpay ? "tamam" : ""}"><span>${k.xpay ? `𝕏 X'te paylaşıldı · ${tarihYaz(k.xpay.zaman)}` : "𝕏 X'te paylaşılmadı"}</span>${k.xpay ? `<button class="dugme d-ikinci kucuk" id="xGeri">↩ Kaldır</button>` : `<button class="dugme d-ana kucuk gonder-dugme" id="xVer">𝕏 X'te paylaşıldı olarak işaretle</button>`}</div>` : ""}
+          ${ROL === "duzenleyen" ? `<div class="gonder-panel ${k.xpay ? "tamam" : ""}"><span>${k.xpay ? `𝕏'te paylaşıldı · ${tarihYaz(k.xpay.zaman)}` : "𝕏'te paylaşılmadı"}</span>${k.xpay ? `<button class="dugme d-ikinci kucuk" id="xGeri">↩ Kaldır</button>` : `<button class="dugme d-ana kucuk gonder-dugme" id="xVer">𝕏'te paylaşıldı olarak işaretle</button>`}</div>` : ""}
           ${ONAYLI_TURLER.includes(k.tur) ? `<div class="onay-panel"><div class="onay-panel-bas">Müdür onayları <b>${onaySayisi(k)} / ${onaycilar().length}</b></div>${onayHucreleri(k, true)}</div>` : ""}
           <div class="dugmeler" id="mesajBtn" ${genis() ? "" : "hidden"} style="margin-top:12px">
             ${k.metin ? `<button class="dugme d-ana" id="kopyalaMetin">📋 Metni Kopyala</button>` : ""}
@@ -640,7 +640,7 @@ async function sayfaKayit(id) {
           ${k.jpeg_yol ? `<h3 class="x-bas">X Görseli</h3>
             <img class="x-gorsel" id="xGorsel" alt="${esc(k.baslik)} görseli" loading="lazy">
             <div class="dugmeler">
-              <button class="dugme d-ana" id="xPaylas">𝕏 X'te Paylaş</button>
+              <button class="dugme d-ana" id="xPaylas">𝕏'te Paylaş</button>
               <button class="dugme d-ikinci" id="xIndir">⬇️ Görseli İndir</button>
             </div>` : ""}
         </div>
