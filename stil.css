@@ -185,6 +185,8 @@ textarea{line-height:1.5;resize:vertical}
   .tile b{display:block;font-size:30px;line-height:1.1;color:var(--lacivert)}
   .tile b.kucuk{font-size:19px;line-height:1.25}
   .tile span{font-size:14px;color:var(--soluk)}
+  .tile b.daha-kucuk{font-size:16px;line-height:1.25}
+  .tile span.tile-et{font-size:17px;font-weight:600;margin-top:2px}
 
   /* Arama / çipler / girdiler */
   .arama{padding:18px 24px;font-size:17px;border-radius:18px;margin-bottom:6px}
@@ -302,7 +304,7 @@ textarea{line-height:1.5;resize:vertical}
   label{font-size:15.5px}
   .cip{font-size:17.5px;padding:13px 26px;min-height:52px}
   .dugme{font-size:18px;min-height:60px;padding:16px 34px}
-  .tile b{font-size:34px}.tile b.kucuk{font-size:21px}.tile span{font-size:15.5px}
+  .tile b{font-size:34px}.tile b.kucuk{font-size:21px}.tile b.daha-kucuk{font-size:17px}.tile span{font-size:15.5px}.tile span.tile-et{font-size:18px}
   .oge b{font-size:20.5px}
   .oge .zaman{font-size:15.5px}
   .oge .ozet{font-size:17.5px;line-height:1.55}

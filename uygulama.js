@@ -300,7 +300,13 @@ async function kayitEkle({ tur, il, no, tarih, metin, dosya, gorsel }) {
   }
   const satir = { tur, il: t.ilGerekli ? il : null, no: t.noGerekli ? no : null, tarih: iso, metin: String(metin || "").trim(), pdf_yol: yol };
   if (gyol) satir.jpeg_yol = gyol;                                   // sütun yoksa (SQL çalıştırılmadıysa) görselsiz yüklemeler yine çalışır
-  const { data, error } = await sb.from("kayitlar").insert(satir).select().single();
+  const orjAd = String(dosya.name || "").replace(/\.pdf$/i, "").trim().slice(0, 200);
+  if (orjAd) satir.dosya_adi = orjAd;                                // mail taslağında konu ve ek adı olarak kullanılır
+  let { data, error } = await sb.from("kayitlar").insert(satir).select().single();
+  if (error && satir.dosya_adi && /dosya_adi/.test(String(error.message || ""))) {   // 19-mail.sql henüz çalıştırılmamış: dosya adı olmadan yükle
+    delete satir.dosya_adi;
+    ({ data, error } = await sb.from("kayitlar").insert(satir).select().single());
+  }
   if (error) { await sb.storage.from("pdf").remove(gyol ? [yol, gyol] : [yol]); throw new Error(hataMetni(error)); }
   return data;
 }
@@ -389,7 +395,7 @@ const gonderRozeti = (k) => bolgeMuduruMu() && GONDERILEBILIR.includes(k.tur) &&
 function oge(k, o = {}) {
   const t = T[k.tur];
   const tarihGoster = o.tarihGoster ?? ["il", "deniz"].includes(k.tur);
-  const yeni = Date.now() - new Date(k.tarih) < 2 * 3600 * 1000 ? `<span class="rozet yeni">YENİ</span>` : "";
+  const yeni = Date.now() - new Date(k.yuklemeZamani || k.tarih) < 2 * 3600 * 1000 ? `<span class="rozet yeni">YENİ</span>` : "";
   const etiket = k.tur === "il" ? k.il : k.tur === "deniz" && k.il ? "Deniz · " + k.il : t.ad;
   const ozet = k.metin ? `<p class="ozet">${esc(k.metin)}</p>` : "";
   return `<a class="oge t-${t.renk}" href="#/kayit/${k.id}">
@@ -428,12 +434,20 @@ function sayfaBugun() {
   if (FILTRE === "Deniz") FILTRE = "Tümü";
   const cipler = ["Tümü", ...AYAR.iller];
   const sonYuk = [...TUM].sort((a, b) => new Date(b.yuklemeZamani) - new Date(a.yuklemeZamani))[0];
-  const sonSaat = sonYuk ? new Date(sonYuk.yuklemeZamani).toLocaleTimeString("tr-TR", { timeZone: "Europe/Istanbul", hour: "2-digit", minute: "2-digit" }) : "—";
+  const sonSaat = (() => {
+    if (!sonYuk) return "—";
+    const z = new Date(sonYuk.yuklemeZamani), opt = { timeZone: "Europe/Istanbul" };
+    const saat = z.toLocaleTimeString("tr-TR", { ...opt, hour: "2-digit", minute: "2-digit" });
+    const gun = z.toLocaleDateString("sv-SE", opt);                       // YYYY-MM-DD (İstanbul)
+    if (gun === AYAR.bugun) return saat;                                    // bugün yüklendiyse yalnız saat
+    const dun = new Date(new Date(AYAR.bugun + "T12:00:00+03:00").getTime() - 86400000).toLocaleDateString("sv-SE", opt);
+    return (gun === dun ? "Dün " : z.toLocaleDateString("tr-TR", { ...opt, day: "numeric", month: "short" }) + " ") + saat;
+  })();
   const gunKisa = new Date(AYAR.bugun + "T12:00:00+03:00").toLocaleDateString("tr-TR", { timeZone: "Europe/Istanbul", day: "numeric", month: "long", weekday: "long" });
   el().innerHTML = `
     <div class="ozet-seridi sadece-web">
-      <div class="tile"><div class="ik">📅</div><div><b class="kucuk">${gunKisa}</b><span>Bugün</span></div></div>
-      <div class="tile"><div class="ik" style="background:#e8f6ee">🕐</div><div><b>${sonSaat}</b><span>Son yükleme</span></div></div>
+      <div class="tile"><div class="ik">📅</div><div><b class="kucuk">${gunKisa}</b><span class="tile-et">Bugün</span></div></div>
+      <div class="tile"><div class="ik" style="background:#e8f6ee">🕐</div><div><b class="kucuk daha-kucuk">${sonSaat}</b><span class="tile-et">Son yükleme</span></div></div>
     </div>
     <input class="arama" id="ara" type="search" placeholder="Ara: uyarı no, il veya metin…">
     <div id="aramaSonuc"></div>
@@ -610,7 +624,8 @@ async function sayfaKayit(id) {
           <div class="dugmeler">
             <a class="dugme d-ana" id="pdfAc" href="#/kayit/${k.id}" target="_blank" rel="noopener">📄 PDF'i Aç</a>
             <a class="dugme d-ikinci" id="pdfIndir" href="#/kayit/${k.id}" download="${esc(dosyaAdi(k))}">⬇️ İndir</a>
-            <button class="dugme d-ikinci" id="paylas">📤 PDF'i Paylaş</button>
+            ${ROL === "yukleyen" && genis() ? "" : `<button class="dugme d-ikinci" id="paylas">📤 PDF'i Paylaş</button>`}
+            ${ROL === "yukleyen" && genis() && !MAIL_YOK.includes(k.tur) ? `<button class="dugme d-ikinci" id="mailHazirla">✉️ Mail hazırla</button>` : ""}
           </div>
           ${PDF_GOMULU ? `<iframe class="onizleme" id="onizleme" title="PDF önizleme"></iframe>` : ""}
           ${k.jpeg_yol ? `<h3 class="x-bas">X Görseli</h3>
@@ -651,7 +666,8 @@ async function sayfaKayit(id) {
     const on = document.getElementById("onizleme"), ac = document.getElementById("pdfAc"), ind = document.getElementById("pdfIndir");
     if (on) on.src = u; if (ac) ac.href = u; if (ind) ind.href = u;
   }).catch(() => { pdfImza(k).then((u) => { const on = document.getElementById("onizleme"); if (on) on.src = u; }).catch(() => {}); });
-  document.getElementById("paylas").onclick = async () => {
+  const paylasB = document.getElementById("paylas");
+  if (paylasB) paylasB.onclick = async () => {
     await hazir;
     if (dosya && navigator.canShare && navigator.canShare({ files: [dosya] })) {
       try { await navigator.share({ files: [dosya], title: k.baslik }); }
@@ -686,6 +702,8 @@ async function sayfaKayit(id) {
     window.open("https://x.com/intent/post?text=" + encodeURIComponent(xMetni(k)), "_blank", "noopener");
     bildir("Görsel indirildi, X açıldı: görseli gönderiye ekleyin", 5000);
   };
+  { const mb = document.getElementById("mailHazirla");
+    if (mb) mb.onclick = async () => { mb.disabled = true; try { await mailHazirla(k); } catch (e) { durum.innerHTML = `<span class="hata">${esc(e.message)}</span>`; } mb.disabled = false; }; }
   for (const [bid, deger] of [["gonderVer", true], ["gonderGeri", false]]) {
     const b = document.getElementById(bid);
     if (b) b.onclick = async () => {
@@ -760,6 +778,50 @@ function sayfaGiris() {
   gozEkle();
 }
 
+/* ---------- Mail taslağı (.eml): Outlook'ta düzenlenebilir taslak olarak açılır, PDF ekli gelir ---------- */
+const MAIL_YOK = [];                                                    // tüm kayıt türlerinde mail taslağı hazırlanabilir
+const MAIL_UYARI = ["il", "deniz", "balikci"];                         // konu "… Uyarısı", gövde "… uyarısı ektedir." (diğerlerinde "… ektedir.")
+const bayt64 = (u8) => { let t = ""; for (let i = 0; i < u8.length; i += 0x8000) t += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(t); };
+const satirla64 = (b) => b.replace(/.{1,76}/g, "$&\r\n");
+const asciiAd = (a) => a.replace(/[ıİ]/g, (c) => (c === "ı" ? "i" : "I")).replace(/ş/g, "s").replace(/Ş/g, "S").replace(/ğ/g, "g").replace(/Ğ/g, "G").replace(/ü/g, "u").replace(/Ü/g, "U").replace(/ö/g, "o").replace(/Ö/g, "O").replace(/ç/g, "c").replace(/Ç/g, "C").replace(/[^\x20-\x7e]/g, "_").replace(/["\\]/g, "_");
+function baslikKodla(metin) {              // RFC 2047: uzun Türkçe konu satırı ≤45 baytlık parçalara bölünür
+  const te = new TextEncoder(), parcalar = []; let cur = "";
+  for (const ch of metin) { if (te.encode(cur + ch).length > 45) { parcalar.push(cur); cur = ""; } cur += ch; }
+  if (cur) parcalar.push(cur);
+  return parcalar.map((x) => "=?UTF-8?B?" + bayt64(te.encode(x)) + "?=").join("\r\n ");
+}
+function emlOlustur({ konu, govde, ekAd, ekBayt }) {
+  const te = new TextEncoder(), sinir = "=_arsiv_" + Math.random().toString(36).slice(2) + Date.now().toString(36);
+  const ek = ekAd.replace(/\.pdf$/i, "") + ".pdf", kod = '"' + baslikKodla(ek) + '"';   // dosya adı RFC 2047 (Outlook'un en iyi okuduğu biçim)
+  return ["MIME-Version: 1.0", "X-Unsent: 1",
+    "To: ",
+    "Subject: " + baslikKodla(konu),
+    `Content-Type: multipart/mixed; boundary="${sinir}"`, "", "",
+    "--" + sinir, "Content-Type: text/plain; charset=UTF-8", "Content-Transfer-Encoding: base64", "",
+    satirla64(bayt64(te.encode(govde))),
+    "--" + sinir, `Content-Type: application/pdf;\r\n\tname=${kod}`,
+    "Content-Transfer-Encoding: base64",
+    `Content-Disposition: attachment;\r\n\tfilename=${kod}`, "",
+    satirla64(bayt64(ekBayt)),
+    "--" + sinir + "--", ""].join("\r\n");
+}
+async function mailHazirla(k) {
+  if (ONAYLI_TURLER.includes(k.tur) && !tamOnay(k)) {          // onay beklemeyen acil uyarı olabilir: bilgi verilir, yine de hazırlanabilir
+    const eksik = onaycilar().filter((y) => !(k.onaylar && k.onaylar[y.eposta.toLowerCase()])).map((y) => esc(y.ad)).join(", ");
+    const ok = await onayKutusu(`<p><b>Bu uyarı henüz tam onaylanmadı</b> (${onaySayisi(k)} / ${onaycilar().length}).</p><p>Onay bekleyen: ${eksik}.</p><p>Acil bir durum varsa yine de mail taslağı hazırlayabilirsiniz.</p>`, "Yine de hazırla", "Vazgeç", true);
+    if (!ok) return;
+  }
+  const ad = String(k.dosya_adi || "").trim(), bitis = /uyar[ıi]/i.test(ad.toLocaleLowerCase("tr")), uyariTuru = MAIL_UYARI.includes(k.tur);
+  const konu = ad ? ad + (uyariTuru && !bitis ? " Uyarısı" : "") : k.baslik;
+  const govde = ad ? ad + (uyariTuru && !bitis ? " uyarısı ektedir." : " ektedir.") : k.baslik + " ektedir.";
+  const r = await fetch(await pdfImza(k));
+  if (!r.ok) throw new Error("PDF indirilemedi");
+  const eml = emlOlustur({ konu, govde, ekAd: ad || dosyaAdi(k).replace(/\.pdf$/i, ""), ekBayt: new Uint8Array(await r.arrayBuffer()) });
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([eml], { type: "message/rfc822" }));
+  a.download = (ad || k.baslik).replace(/[\\/:*?"<>|]/g, "_") + ".eml";
+  document.body.appendChild(a); a.click(); a.remove();
+  bildir("Taslak indirildi: dosyayı açın, Outlook'ta taslak olarak görünür; alıcıları siz seçersiniz", 6000);
+}
 /* ---------- Sayfa: Şifre değiştir (yönetici hesapları) ---------- */
 function sayfaSifre() {
   if (!sifreDegistirir()) return sayfaGiris();
