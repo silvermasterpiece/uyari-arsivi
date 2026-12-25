@@ -35,11 +35,11 @@ const YAZI_KADEME = 4;
 const yaziUygula = () => { document.body.dataset.yazi = String(Math.min(YAZI_KADEME - 1, Math.max(0, +tercih("yazi", "0") || 0))); };
 temaUygula(); yaziUygula();
 let OTURUM = null;                       // giriş yapmış kullanıcı
-let ROL = null;                          // "yukleyen" | "mudur" | "duzenleyen" | null (sunucu belirler)
+let ROL = null;                          // "yukleyen" | "mudur" | "duzenleyen" | "yonetici" | null (sunucu belirler)
 const EPOSTA_ALAN = "mgm.gov.tr";        // girişte yalnızca kullanıcı adı yazılınca eklenir
 const girisEposta = (v) => { v = String(v || "").trim().toLowerCase(); return v.includes("@") ? v : v + "@" + EPOSTA_ALAN; };
 const KENDI_SIFRE = ["ilknuryorukoglu@" + EPOSTA_ALAN, "ibrahimtemizgul@" + EPOSTA_ALAN];   // izleme hesabı olup kendi şifresini değiştirebilenler
-const sifreDegistirir = () => ROL === "mudur" || ROL === "duzenleyen" || (!!OTURUM && KENDI_SIFRE.includes(String(OTURUM.email || "").toLowerCase()));
+const sifreDegistirir = () => ROL === "mudur" || ROL === "duzenleyen" || ROL === "yonetici" || (!!OTURUM && KENDI_SIFRE.includes(String(OTURUM.email || "").toLowerCase()));
 Object.defineProperty(AYAR, "bugun", { get: () => new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Istanbul" }).format(new Date()) });
 const genis = () => window.matchMedia("(min-width:860px)").matches;
 // Android Chrome ve iOS, sayfa içine gömülü PDF göstermez (bozuk sayfa simgesi çıkar): oralarda önizleme yerine PDF görüntüleyici kullanılır
@@ -358,6 +358,7 @@ function tercihlerAc() {
         <b>${yazi + 1} / ${YAZI_KADEME}</b>
         <button type="button" data-yazi-adim="1" ${yazi >= YAZI_KADEME - 1 ? "disabled" : ""} aria-label="Büyüt">A+</button></div></div>
       <div class="tercih-blok"><span>Bildirimler</span><div id="tBildirim"><p class="tercih-not">Yükleniyor…</p></div></div>
+      ${ROL === "yonetici" ? `<a class="dugme d-ana genis" style="margin-bottom:10px" href="#/kullanicilar" data-kapat>👥 Kullanıcılar</a>` : ""}
       ${sifreDegistirir() ? `<a class="dugme d-ikinci genis" href="#/sifre" data-kapat>🔑 Şifremi değiştir</a>` : ""}
       <div class="onay-kutu-dugme"><button type="button" class="dugme d-ana" data-kapat>Kapat</button></div></div>`;
     bildirimAyar(k).catch(() => {});
@@ -386,6 +387,7 @@ function menuCiz() {
   document.getElementById("menu").innerHTML =
     MENU.filter((m) => !m.mobilde).map((m) => `<a href="${m.yol}" class="${m.yol === k ? "aktif" : ""}">${m.ad}</a>`).join("") +   // web: il/deniz klasörleri yalnızca mobil alt menüde (Bugün ve Arşiv zaten var)
     (ROL === "mudur" || ROL === "yukleyen" ? `<a href="#/onay" class="${k === "#/onay" ? "aktif" : ""}">✅ Onay${TUM.filter(onayBekliyor).length ? ` (${TUM.filter(onayBekliyor).length})` : ""}</a>` : "") +
+    (ROL === "yonetici" ? `<a href="#/kullanicilar" class="${k === "#/kullanicilar" ? "aktif" : ""}">👥 Kullanıcılar</a>` : "") +
     (ROL === "yukleyen" ? `<a href="#/klasor" class="ykl ${k === "#/yukle" || k === "#/klasor" ? "aktif" : ""}">＋ Yükle</a>` : "") +
     kullaniciHtml("kullanici-web");
   temaUygula();
@@ -771,11 +773,12 @@ function sayfaGiris() {
       if (location.hash !== "#/") { location.hash = "#/"; return; }
       yonlendir().catch(() => {}); return;
     }
-    const ad = ROL === "mudur" ? "Müdür" : ROL === "yukleyen" ? "Yükleme yetkilisi" : ROL === "duzenleyen" ? "Düzenleme yetkilisi" : "Görüntüleme hesabı";
+    const ad = ROL === "mudur" ? "Müdür" : ROL === "yukleyen" ? "Yükleme yetkilisi" : ROL === "duzenleyen" ? "Düzenleme yetkilisi" : ROL === "yonetici" ? "Sistem yöneticisi" : "Görüntüleme hesabı";
     el().innerHTML = `<h2>Hesap</h2><div class="kart dar"><p style="margin-top:0">Giriş yapıldı: <b>${esc(OTURUM.email || "")}</b><br><span style="color:var(--soluk)">${ad}</span></p>
       ${ROL === "yukleyen" && !genis() ? `<p style="color:var(--soluk);font-size:14px">Yükleme yalnızca bilgisayardan yapılır.</p>` : ""}
       ${ROL === "mudur" ? `<a class="dugme d-ana genis" style="margin-bottom:10px" href="#/onay">✅ Onay bekleyen uyarılar</a><button type="button" class="dugme d-ikinci genis" style="margin-bottom:10px" data-tercih>⚙️ Tercihler</button>` : ""}
       ${ROL === "yukleyen" && genis() ? `<a class="dugme d-ana genis" style="margin-bottom:10px" href="#/klasor">＋ Yükleme sayfası</a>` : ""}
+      ${ROL === "yonetici" ? `<a class="dugme d-ana genis" style="margin-bottom:10px" href="#/kullanicilar">👥 Kullanıcılar</a><button type="button" class="dugme d-ikinci genis" style="margin-bottom:10px" data-tercih>⚙️ Tercihler</button>` : ""}
       <button class="dugme d-ikinci genis" id="cikis">Çıkış yap</button></div>`;
     document.getElementById("cikis").onclick = async () => { await cikisYap(); };
     return;
@@ -1086,6 +1089,24 @@ async function gorselIcerik(dosya) {
     return { no: m ? m[1] : "", il: il || "", deniz: /deniz\w*\s*uyari/.test(f) };
   } catch { return null; }
 }
+// Görselin içindeki uyarı (no / il / deniz) bu satırın uyarısıyla uyuşuyor mu? Uyuşmuyorsa uyarı yazılır; otomatik eklenmişse görsel çıkarılır.
+async function gorselKontrolEt(r, otomatik) {
+  if (!r.gorsel) return;
+  D.ocr ||= new Map();
+  const anahtar = (r.gorselAd || r.gorsel.name) + "|" + r.gorsel.size + "|" + r.gorsel.lastModified;
+  if (!D.ocr.has(anahtar)) { const o0 = await gorselIcerik(r.gorsel); if (o0) D.ocr.set(anahtar, o0); }
+  const o = D.ocr.get(anahtar);
+  if (!o) return;                                           // görsel okunamadıysa karşılaştırılamaz: uyarı verilmez
+  const no = String(r.no || "");
+  const farkNo = !!(o.no && no && o.no !== no);
+  const farkTur = !!(o.deniz && r.tur === "il");
+  const farkIl = !!(o.il && r.il && r.tur === "il" && o.il !== r.il);
+  if (!(farkNo || farkTur || farkIl)) { r.gorselUyari = ""; return; }
+  const gor = `${o.deniz ? "Deniz uyarısı " : ""}${o.il ? o.il + " " : ""}${o.no ? "No " + o.no : ""}`.trim() || "başka bir uyarı";
+  const bu = `${r.tur === "deniz" ? "Deniz uyarısı " : ""}${r.il ? r.il + " " : ""}${no ? "No " + no : ""}`.trim() || "bu uyarı";
+  r.gorselUyari = `Görseldeki uyarı (${gor}) bu uyarıyla (${bu}) uyuşmuyor` + (otomatik ? " — görsel eklenmedi. Doğru görseli 🖼️ ile seçin." : " — görseli kontrol edin.");
+  if (otomatik) { (r.reddedilen ||= []).push(r.gorselAd); r.gorsel = null; r.gorselAd = ""; r.gorselOkundu = false; }
+}
 // PDF'in ilk sayfasındaki yazıdan türü / numarayı / ili anlama (dosya adı yetmediğinde)
 async function pdfIcerik(dosya) {
   try {
@@ -1152,6 +1173,7 @@ async function suruklenenler(dt) {
   return cikti;
 }
 function sayfaKlasor() {
+  setTimeout(() => { ocrIsci().catch(() => {}); }, 1500);        // görsel okuyucu, dosyalar seçilirken arka planda hazırlansın
   if (!genis()) return sayfaYukle();
   if (ROL !== "yukleyen") { location.hash = "#/"; return; }
   el().innerHTML = `<div class="klasor-ust">
@@ -1198,7 +1220,7 @@ function sayfaKlasor() {
       if (eski) {
         if (eski.durum !== "tamam") eski.zatenVar = varMi(eski);
         const yg = gorsel[fold(d.ad.replace(/\.pdf$/i, ""))];
-        if (!eski.gorsel && yg && eski.durum !== "tamam") { eski.gorsel = await yg.al(); eski.gorselAd = yg.ad; }   // sonradan bırakılan görsel
+        if (!eski.gorsel && yg && eski.durum !== "tamam") { eski.gorsel = await yg.al(); eski.gorselAd = yg.ad; eski.gorselAdla = true; }   // sonradan bırakılan görsel
         yeniler.push(eski); continue;
       }
       if (/valilik/.test(fold(d.ad))) continue;                      // Valilik Raporu dosyaları bu sitede yüklenmez
@@ -1222,7 +1244,7 @@ function sayfaKlasor() {
       if (!MESAJLI.includes(g.tur)) metin = "";                       // raporlarda yalnızca PDF
       const r = { dosya, ad: d.ad, yol: d.yol, ...g, metin, durum: "", icerik, tara: !!(D.taraAnahtar && D.taraAnahtar.has(anahtar)) };
       const gd = gorsel[fold(d.ad.replace(/\.pdf$/i, ""))];           // aynı adlı JPEG: X görseli olarak eklenir
-      if (gd) { r.gorsel = await gd.al(); r.gorselAd = gd.ad; }
+      if (gd) { r.gorsel = await gd.al(); r.gorselAd = gd.ad; r.gorselAdla = true; }           // adı PDF'le aynı: güvenilir eşleşme, içeriğe bakılmaz
       r.zatenVar = varMi(r);
       r.sec = !r.zatenVar && ilTamam(r);
       yeniler.push(r);
@@ -1244,7 +1266,16 @@ function sayfaKlasor() {
       }
       bosluk = bosAl(); kalan = gorselListe.filter((g) => !D.satirlar.some((r) => r.gorselAd === g.ad));
     }
-    if (kalan.length === 1 && bosluk.length === 1) { bosluk[0].gorsel = await kalan[0].al(); bosluk[0].gorselAd = kalan[0].ad; }   // adı tutmayan tek görsel, görselsiz tek uyarıya
+    if (kalan.length === 1 && bosluk.length === 1 && !(bosluk[0].reddedilen || []).includes(kalan[0].ad)) { bosluk[0].gorsel = await kalan[0].al(); bosluk[0].gorselAd = kalan[0].ad; }   // adı tutmayan tek görsel, görselsiz tek uyarıya
+    if (D.satirlar.some((r) => r.gorsel && r.durum !== "tamam" && !r.zatenVar && !r.gorselOkundu && !r.gorselAdla)) {
+      durum.textContent = "Görseller PDF'lerle karşılaştırılıyor…";
+      for (const r of D.satirlar) {
+        if (!r.gorsel || r.durum === "tamam" || r.zatenVar || r.gorselOkundu || r.gorselAdla) continue;
+        const gk = (r.gorselAd || "") + "|" + r.gorsel.size + "|" + r.no + "|" + r.il + "|" + r.tur;
+        if (r._gk === gk) continue;
+        r._gk = gk; await gorselKontrolEt(r, true);
+      }
+    }
     durum.textContent = !pdfler.length ? (gorselListe.length ? "Görsel bırakıldı; eklemek için uyarının 🖼️ düğmesine basın." : "Seçilenler arasında PDF yok.")
       : kalan.length > 1 ? `${kalan.length} görselin adı PDF'lerle eşleşmedi: ilgili uyarıda “🖼️ X görseli ekle”ye basıp seçin.` : "";
     const varOlan = D.satirlar.filter((r) => r.zatenVar && r.durum !== "tamam");
@@ -1276,7 +1307,7 @@ function sayfaKlasor() {
       </div>
       ${GORSELLI.includes(r.tur) && !r.zatenVar ? `<div class="gorsel-alan">${r.gorsel
         ? `<span class="gorsel-ad" title="${esc(r.gorselAd || "")}">🖼️ X görseli: ${esc(r.gorselAd || "")}</span>${r.gorselOkundu ? `<span class="kucuk-not">içeriğinden eşleşti</span>` : ""}<button type="button" class="dugme d-ikinci kucuk" data-gorsel-sil title="Görseli kaldır">✕</button>`
-        : `<button type="button" class="dugme d-ikinci kucuk" data-gorsel>🖼️ X görseli ekle</button><span class="kucuk-not">isteğe bağlı</span>`}</div>` : ""}
+        : `<button type="button" class="dugme d-ikinci kucuk" data-gorsel>🖼️ X görseli ekle</button><span class="kucuk-not">isteğe bağlı</span>`}${r.gorselUyari ? `<div class="gorsel-uyari">⚠️ ${esc(r.gorselUyari)}</div>` : ""}</div>` : ""}
       ${MESAJLI.includes(r.tur) && !r.zatenVar ? `<div class="vm-alan"><div class="vm-bas"><label>💬 Vali Mesajı</label><button type="button" class="dugme d-ikinci kucuk" data-yapistir>📋 Valilik Mesajını yapıştır</button></div><textarea data-a="metin" rows="4" placeholder="Meteoroloji Uygulamasından kopyaladığınız Valilik Mesajı’nı buraya yapıştırın">${esc(r.metin)}</textarea></div>` : ""}`}
     </div>`;
   };
@@ -1306,7 +1337,7 @@ function sayfaKlasor() {
     const satir = e.target.closest(".satir"); if (!satir) return;
     const r = D.satirlar[+satir.dataset.i];
     if (e.target.closest("[data-tek]")) return yukle([r], true);
-    if (e.target.closest("[data-gorsel-sil]")) { r.gorsel = null; r.gorselAd = ""; ciz(); return; }
+    if (e.target.closest("[data-gorsel-sil]")) { r.gorsel = null; r.gorselAd = ""; r.gorselUyari = ""; ciz(); return; }
     if (e.target.closest("[data-gorsel]")) return gorselSec(r);
     if (e.target.closest("[data-sil]")) { D.gizli.add(r.yol + "|" + r.dosya.lastModified); D.satirlar = D.satirlar.filter((x) => x !== r); ciz(); return; }
     if (e.target.closest("[data-yapistir]")) {
@@ -1373,17 +1404,17 @@ function sayfaKlasor() {
   };
   const giris = document.getElementById("klasorGiris"), gGiris = document.getElementById("gorselGiris");
   let gHedef = null;
-  gGiris.onchange = () => { const f = gGiris.files[0]; gGiris.value = ""; if (f && gHedef) { gHedef.gorsel = f; gHedef.gorselAd = f.name; ciz(); } };
+  gGiris.onchange = () => { const f = gGiris.files[0]; gGiris.value = ""; if (f && gHedef) { const h = gHedef; h.gorsel = f; h.gorselAd = f.name; h.gorselUyari = ""; ciz(); gorselKontrolEt(h, false).then(ciz); } };
   const gorselSec = async (r) => {
     gHedef = r;
     const havuz = (D.havuz || []).filter((g) => !D.satirlar.some((x) => x.gorselAd === g.ad));
     const secim = havuz.length ? await gorselKutusu(havuz) : "dosya";
     if (!secim) return;
-    if (secim !== "dosya") { r.gorsel = await secim.al(); r.gorselAd = secim.ad; ciz(); return; }
+    if (secim !== "dosya") { r.gorsel = await secim.al(); r.gorselAd = secim.ad; r.gorselUyari = ""; ciz(); gorselKontrolEt(r, false).then(ciz); return; }
     if (window.showOpenFilePicker) {
       try {
         const [h] = await showOpenFilePicker({ multiple: false, startIn: "desktop", id: "masaustu", types: [{ description: "Görsel", accept: { "image/jpeg": [".jpg", ".jpeg"], "image/png": [".png"] } }] });
-        const f = await h.getFile(); r.gorsel = f; r.gorselAd = f.name; ciz();
+        const f = await h.getFile(); r.gorsel = f; r.gorselAd = f.name; r.gorselUyari = ""; ciz(); gorselKontrolEt(r, false).then(ciz);
       } catch {}
     } else gGiris.click();
   };
@@ -1566,6 +1597,43 @@ async function bildirimAyar(kap) {          // Tercihler penceresindeki "Bildiri
 }
 
 /* ---------- Yönlendirme ---------- */
+// ---- Sistem yöneticisi: kullanıcı listesi, bildirim durumu, şifre sıfırlama ----
+const SIFRE_HARF = "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+const sifreUret = () => { const b = new Uint32Array(12); crypto.getRandomValues(b); return [...b].map((x) => SIFRE_HARF[x % SIFRE_HARF.length]).join(""); };
+const kisaTarih = (iso) => iso ? new Date(iso).toLocaleString("tr-TR", { timeZone: "Europe/Istanbul", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) : "—";
+async function sayfaKullanicilar() {
+  if (ROL !== "yonetici") { el().innerHTML = `<p class="bos">Bu sayfa yalnızca sistem yöneticisi içindir.</p>`; return; }
+  el().innerHTML = `<h2>👥 Kullanıcılar</h2><p class="bos">Yükleniyor…</p>`;
+  const { data, error } = await sb.rpc("kullanici_ozet");
+  if (error) { el().innerHTML = `<h2>👥 Kullanıcılar</h2><p class="bos">Liste alınamadı: ${esc(hataMetni(error))}<br>Supabase'de 21-yonetici.sql dosyasını çalıştırdınız mı?</p>`; return; }
+  const l = data || [], bildirimli = l.filter((x) => x.cihaz > 0).length;
+  el().innerHTML = `<h2>👥 Kullanıcılar</h2>
+    <div class="kart" style="margin-bottom:14px"><b>${bildirimli} / ${l.length}</b> hesapta en az bir cihaz bildirime kayıtlı.
+      <span style="color:var(--soluk);display:block;font-size:13.5px;margin-top:4px">“Son etkinlik”, hesabın en son oturum yenilediği zamandır (uygulamanın açık kullanıldığı son an). “Cihaz”, bildirime kayıtlı telefon/bilgisayar sayısıdır.</span></div>
+    <div class="kul-liste">${l.map((x) => `<div class="kart kul-satir" data-e="${esc(x.eposta)}">
+      <div class="kul-ad"><b>${esc(String(x.eposta).split("@")[0])}</b><span class="kucuk-not">${esc(x.eposta)}</span></div>
+      <div class="kul-bilgi"><span>Son giriş: <b>${kisaTarih(x.son_giris)}</b></span><span>Son etkinlik: <b>${kisaTarih(x.son_etkinlik)}</b></span>
+        <span class="${x.cihaz > 0 ? "kul-acik" : "kul-kapali"}">${x.cihaz > 0 ? `🔔 ${x.cihaz} cihaz` : "🔕 bildirim yok"}${x.son_abonelik ? ` · son kayıt ${kisaTarih(x.son_abonelik)}` : ""}</span></div>
+      <button type="button" class="dugme d-ikinci kucuk" data-sifirla>🔑 Şifre sıfırla</button></div>`).join("") || `<p class="bos">Kullanıcı yok.</p>`}</div>`;
+  el().querySelectorAll("[data-sifirla]").forEach((b) => { b.onclick = () => sifreSifirla(b.closest("[data-e]").dataset.e, b); });
+}
+async function sifreSifirla(eposta, dugme) {
+  const onerilen = sifreUret();
+  const soru = onayKutusu(`<b>${esc(eposta)}</b> için yeni geçici şifre belirleyin (en az 10 karakter).<br><input id="ysifre" type="text" value="${onerilen}" autocomplete="off" spellcheck="false" style="width:100%;margin-top:10px;padding:10px;border:1px solid var(--cizgi);border-radius:10px;font:600 17px monospace"><br><button type="button" class="dugme d-ikinci kucuk" id="yrastgele" style="margin-top:8px">🎲 Rastgele öner</button><p style="color:var(--soluk);font-size:13px;margin:10px 0 0">Şifreyi kullanıcıya siz iletirsiniz. Girdikten sonra Tercihler’den kendi şifresini belirlemesini söyleyin.</p>`, "Şifreyi değiştir", "İptal", true);
+  const girdi = document.getElementById("ysifre"); document.getElementById("yrastgele").onclick = () => { girdi.value = sifreUret(); };
+  if (!(await soru)) return;
+  const sifre = girdi.value.trim();
+  if (sifre.length < 10) { bildir("Şifre en az 10 karakter olmalı", 3500); return; }
+  dugme.disabled = true;
+  try {
+    const { data, error } = await sb.functions.invoke("kullanici-sifre", { body: { eposta, sifre } });
+    if (error || !data || data.hata || !data.tamam) throw new Error((data && data.hata) || (error && error.message) || "İşlem başarısız");
+    await kopyala(sifre);
+    await onayKutusu(`<b>${esc(eposta)}</b> şifresi değiştirildi.<br><br>Yeni şifre: <b style="font:700 18px monospace">${esc(sifre)}</b><br><span style="color:var(--soluk);font-size:13px">Şifre panoya kopyalandı. Bu pencere kapanınca tekrar görüntülenemez.</span>`, "Tamam", "Kapat", true);
+  } catch (e) { bildir("Şifre değiştirilemedi: " + e.message, 4500); }
+  dugme.disabled = false;
+}
+
 async function yonlendir() {
   const p = decodeURIComponent(location.hash.slice(1) || "/").split("/").filter(Boolean);
   window.scrollTo(0, 0);
@@ -1596,6 +1664,7 @@ async function yonlendir() {
     case "giris": return sayfaGiris();
     case "sifre": return sayfaSifre();
     case "onay": return sayfaOnay();
+    case "kullanicilar": return sayfaKullanicilar();
     default: sayfaBugun(); onayKarti(); return;
   }
 }
